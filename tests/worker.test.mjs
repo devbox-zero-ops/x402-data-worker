@@ -1,0 +1,737 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DEFAULT_CONFIG } from "../src/config.mjs";
+import { cleanCsv } from "../src/csv-clean.mjs";
+import { extractDocument } from "../src/html-extract.mjs";
+import { assertSafePublicUrl, SsrfBlockedError } from "../src/ssrf.mjs";
+import { createWorker } from "../src/worker.mjs";
+import { clearFeePayerCache, decodeBase64Json, encodeBase64Json } from "../src/x402.mjs";
+
+const TEST_ORIGIN = "https://x402-data-worker.example.workers.dev";
+
+function createMockEnv(overrides = {}) {
+  return {
+    AUTO_REFRESH_FEE_PAYER: "false",
+    ...overrides,
+  };
+}
+
+function makeMockFacilitatorFetch({
+  verifyResponse = { isValid: true, payer: "0x1111111111111111111111111111111111111111" },
+  settleResponse = {
+    success: true,
+    transaction: "0xdeadbeefcafebabe000000000000000000000000000000000000000000000001",
+    network: "eip155:8453",
+    payer: "0x1111111111111111111111111111111111111111",
+  },
+  upstreamRoutes = {},
+} = {}) {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const urlStr = String(url);
+    const bodyText = typeof init.body === "string" ? init.body : "";
+    const parsedBody = bodyText ? (() => { try { return JSON.parse(bodyText); } catch { return bodyText; } })() : null;
+    calls.push({ url: urlStr, method: init.method || "GET", body: parsedBody });
+
+    if (urlStr.endsWith("/verify")) {
+      return new Response(JSON.stringify(verifyResponse), {
+        status: verifyResponse.isValid ? 200 : 400,
+        headers: { "content-type": "application/json" },
+      });
+    }
+
+    if (urlStr.endsWith("/settle")) {
+      return new Response(JSON.stringify(settleResponse), {
+        status: settleResponse.success ? 200 : 400,
+        headers: { "content-type": "application/json" },
+      });
+    }
+
+    if (urlStr.endsWith("/supported")) {
+      return new Response(
+        JSON.stringify({
+          kinds: [
+            { x402Version: 1, scheme: "exact", network: "base" },
+            { x402Version: 2, scheme: "exact", network: "eip155:8453" },
+            {
+              x402Version: 1,
+              scheme: "exact",
+              network: "solana",
+              extra: { feePayer: DEFAULT_CONFIG.solanaFeePayer },
+            },
+            {
+              x402Version: 2,
+              scheme: "exact",
+              network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+              extra: { feePayer: DEFAULT_CONFIG.solanaFeePayer },
+            },
+          ],
+          extensions: ["bazaar"],
+          signers: {
+            "solana:*": [DEFAULT_CONFIG.solanaFeePayer],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
+
+    if (Object.prototype.hasOwnProperty.call(upstreamRoutes, urlStr)) {
+      const route = upstreamRoutes[urlStr];
+      return new Response(route.body ?? "", {
+        status: route.status ?? 200,
+        headers: route.headers ?? { "content-type": "text/html; charset=utf-8" },
+      });
+    }
+
+    return new Response("Not Found", { status: 404 });
+  };
+
+  return { fetchImpl, calls };
+}
+
+function makeBaseV2PaymentHeader(amount) {
+  return encodeBase64Json({
+    x402Version: 2,
+    accepted: {
+      scheme: "exact",
+      network: DEFAULT_CONFIG.baseNetworkV2,
+      amount: String(amount),
+      asset: DEFAULT_CONFIG.baseUsdcAsset,
+      payTo: DEFAULT_CONFIG.basePayTo,
+      maxTimeoutSeconds: 300,
+      extra: { name: "USD Coin", version: "2" },
+    },
+    payload: {
+      signature: "0xmocksignature",
+      authorization: {
+        from: "0x1111111111111111111111111111111111111111",
+        to: DEFAULT_CONFIG.basePayTo,
+        value: String(amount),
+      },
+    },
+  });
+}
+
+function makeSolanaV2PaymentHeader(amount) {
+  return encodeBase64Json({
+    x402Version: 2,
+    accepted: {
+      scheme: "exact",
+      network: DEFAULT_CONFIG.solanaNetworkV2,
+      amount: String(amount),
+      asset: DEFAULT_CONFIG.solanaUsdcAsset,
+      payTo: DEFAULT_CONFIG.solanaPayTo,
+      maxTimeoutSeconds: 300,
+      extra: { feePayer: DEFAULT_CONFIG.solanaFeePayer },
+    },
+    payload: {
+      transaction: "AQAAAA==",
+    },
+  });
+}
+
+test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, and CORS OPTIONS", async () => {
+  clearFeePayerCache();
+  const { fetchImpl } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  // OPTIONS preflight
+  const optRes = await worker.fetch(new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, { method: "OPTIONS" }), env);
+  assert.equal(optRes.status, 204);
+  assert.match(optRes.headers.get("access-control-expose-headers") || "", /PAYMENT-REQUIRED/i);
+  assert.match(optRes.headers.get("access-control-expose-headers") || "", /PAYMENT-RESPONSE/i);
+
+  // GET / (JSON default)
+  const dirJsonRes = await worker.fetch(new Request(`${TEST_ORIGIN}/`, { headers: { accept: "application/json" } }), env);
+  assert.equal(dirJsonRes.status, 200);
+  const dirJson = await dirJsonRes.json();
+  assert.equal(dirJson.x402Version, 2);
+  assert.equal(dirJson.facilitator, "https://facilitator.payai.network");
+  assert.equal(dirJson.wallets.base.payTo, "0xe4c8739bCC488bD98978CE976511735e0499d432");
+  assert.equal(dirJson.wallets.solana.payTo, "89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG");
+  assert.equal(dirJson.endpoints.length, 3);
+
+  // GET / (HTML for browsers)
+  const dirHtmlRes = await worker.fetch(new Request(`${TEST_ORIGIN}/`, { headers: { accept: "text/html" } }), env);
+  assert.equal(dirHtmlRes.status, 200);
+  assert.match(dirHtmlRes.headers.get("content-type") || "", /text\/html/i);
+  const dirHtml = await dirHtmlRes.text();
+  assert.match(dirHtml, /0xe4c8739bCC488bD98978CE976511735e0499d432/);
+  assert.match(dirHtml, /89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG/);
+  assert.match(dirHtml, /\/\.well-known\/x402/);
+
+  // GET /.well-known/x402
+  const wkRes = await worker.fetch(new Request(`${TEST_ORIGIN}/.well-known/x402`), env);
+  assert.equal(wkRes.status, 200);
+  const wk = await wkRes.json();
+  assert.equal(wk.version, 1);
+  assert.equal(wk.x402Version, 2);
+  assert.deepEqual(wk.resources, [
+    `${TEST_ORIGIN}/api/v1/csv-clean`,
+    `${TEST_ORIGIN}/api/v1/page-tables`,
+    `${TEST_ORIGIN}/api/v1/html-to-markdown`,
+  ]);
+  const allTags = new Set(wk.endpoints.flatMap((e) => e.tags));
+  for (const requiredTag of ["csv", "data-cleaning", "scraping", "markdown", "tables", "html", "extract"]) {
+    assert.ok(allTags.has(requiredTag), `Missing required tag: ${requiredTag}`);
+  }
+
+  // GET /openapi.json
+  const oapiRes = await worker.fetch(new Request(`${TEST_ORIGIN}/openapi.json`), env);
+  assert.equal(oapiRes.status, 200);
+  const oapi = await oapiRes.json();
+  assert.equal(oapi.openapi, "3.1.0");
+  assert.ok(oapi.paths["/api/v1/csv-clean"].post["x-payment-info"]);
+  assert.ok(oapi.paths["/api/v1/page-tables"].get["x-payment-info"]);
+  assert.ok(oapi.paths["/api/v1/html-to-markdown"].post["x-payment-info"]);
+
+  // GET /health
+  const healthRes = await worker.fetch(new Request(`${TEST_ORIGIN}/health`), env);
+  assert.equal(healthRes.status, 200);
+  const health = await healthRes.json();
+  assert.equal(health.status, "ok");
+  assert.equal(health.facilitator.base_v2_supported, true);
+  assert.equal(health.facilitator.solana_v2_supported, true);
+});
+
+test("Unpaid requests return exact PayAI x402 v2 HTTP 402 with PAYMENT-REQUIRED header & Bazaar metadata", async () => {
+  const { fetchImpl } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const cases = [
+    { method: "POST", path: "/api/v1/csv-clean", expectedAmount: "10000" },
+    { method: "GET", path: "/api/v1/page-tables", expectedAmount: "10000" },
+    { method: "POST", path: "/api/v1/html-to-markdown", expectedAmount: "5000" },
+  ];
+
+  for (const c of cases) {
+    const res = await worker.fetch(new Request(`${TEST_ORIGIN}${c.path}`, { method: c.method }), env);
+    assert.equal(res.status, 402, `${c.method} ${c.path} must return 402`);
+
+    const headerRaw = res.headers.get("payment-required");
+    assert.ok(headerRaw, `Missing PAYMENT-REQUIRED header on ${c.path}`);
+    const decodedHeader = decodeBase64Json(headerRaw);
+    const body = await res.json();
+
+    assert.deepEqual(decodedHeader, body);
+    assert.equal(body.x402Version, 2);
+    assert.equal(body.resource.url, `${TEST_ORIGIN}${c.path}`);
+    assert.ok(body.extensions?.bazaar?.info?.input);
+    assert.ok(body.extensions?.bazaar?.info?.output);
+    assert.ok(body.extensions?.bazaar?.schema);
+
+    assert.equal(body.accepts.length, 2);
+    const baseAccept = body.accepts.find((a) => a.network === "eip155:8453");
+    const solAccept = body.accepts.find((a) => a.network === "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp");
+
+    assert.ok(baseAccept, "Missing Base eip155:8453 accept");
+    assert.equal(baseAccept.scheme, "exact");
+    assert.equal(baseAccept.amount, c.expectedAmount);
+    assert.equal(baseAccept.maxAmountRequired, undefined, "v2 accepts must NOT include v1 maxAmountRequired");
+    assert.equal(baseAccept.asset, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+    assert.equal(baseAccept.payTo, "0xe4c8739bCC488bD98978CE976511735e0499d432");
+    assert.deepEqual(baseAccept.extra, { name: "USD Coin", version: "2" });
+
+    assert.ok(solAccept, "Missing Solana mainnet accept");
+    assert.equal(solAccept.scheme, "exact");
+    assert.equal(solAccept.amount, c.expectedAmount);
+    assert.equal(solAccept.maxAmountRequired, undefined, "v2 accepts must NOT include v1 maxAmountRequired");
+    assert.equal(solAccept.asset, "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
+    assert.equal(solAccept.payTo, "89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG");
+    assert.equal(solAccept.extra.feePayer, DEFAULT_CONFIG.solanaFeePayer);
+  }
+
+  // Legacy v1 challenge support when explicitly requested via X-X402-VERSION: 1
+  const v1Res = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, {
+      method: "POST",
+      headers: { "x-x402-version": "1" },
+    }),
+    env
+  );
+  assert.equal(v1Res.status, 402);
+  const v1Body = await v1Res.json();
+  assert.equal(v1Body.x402Version, 1);
+  assert.equal(v1Body.accepts[0].network, "base");
+  assert.equal(v1Body.accepts[0].maxAmountRequired, "10000");
+  assert.equal(v1Body.accepts[1].network, "solana");
+  assert.equal(v1Body.accepts[1].maxAmountRequired, "10000");
+});
+
+test("SSRF protection blocks localhost, loopback, RFC1918, cloud metadata, IPv6 private/mapped, legacy IP encodings, and SSRF redirects without settling", async () => {
+  const blockedUrls = [
+    "http://127.0.0.1/",
+    "http://127.0.0.1:8080/secret",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://10.0.0.1/internal",
+    "http://172.16.0.5/",
+    "http://192.168.1.1/",
+    "http://0.0.0.0/",
+    "http://localhost/admin",
+    "http://api.localhost/",
+    "http://metadata.google.internal/computeMetadata/v1/",
+    "http://[::1]/",
+    "http://[::ffff:127.0.0.1]/",
+    "http://[::ffff:169.254.169.254]/",
+    "http://[fc00::1]/",
+    "http://[fe80::1]/",
+    "http://2130706433/",
+    "http://0x7f000001/",
+    "http://0177.0.0.1/",
+    "http://127.1/",
+    "http://intranet/secret",
+    "file:///etc/passwd",
+    "ftp://example.com/file",
+    "http://user:pass@example.com/",
+  ];
+
+  for (const target of blockedUrls) {
+    assert.throws(
+      () => assertSafePublicUrl(target),
+      SsrfBlockedError,
+      `Expected SSRF guard to block: ${target}`
+    );
+  }
+
+  // Public URL must pass
+  assert.equal(assertSafePublicUrl("https://example.com/data").hostname, "example.com");
+
+  // Paid request targeting 169.254.169.254 must return 400 and NEVER call /settle
+  const { fetchImpl, calls } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      "https://evil-redirect.example/start": {
+        status: 302,
+        headers: { location: "http://169.254.169.254/latest/meta-data/" },
+      },
+    },
+  });
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  for (const dangerous of [
+    "http://127.0.0.1/",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://10.0.0.1/",
+    "http://localhost/",
+    "https://evil-redirect.example/start",
+  ]) {
+    calls.length = 0;
+    const res = await worker.fetch(
+      new Request(`${TEST_ORIGIN}/api/v1/page-tables?url=${encodeURIComponent(dangerous)}`, {
+        method: "GET",
+        headers: { "payment-signature": makeBaseV2PaymentHeader("10000") },
+      }),
+      env
+    );
+    assert.equal(res.status, 400, `Expected HTTP 400 for blocked target ${dangerous}`);
+    const body = await res.json();
+    assert.ok(body.code, "Error response must include code");
+    assert.equal(
+      calls.filter((c) => c.url.endsWith("/settle")).length,
+      0,
+      `Must NOT settle payment when target ${dangerous} is SSRF-blocked`
+    );
+  }
+});
+
+test("Paid POST /api/v1/csv-clean repairs BOM, broken quotes, currency, dates, duplicates, and infers schema", async () => {
+  const { fetchImpl, calls } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const messyCsv = [
+    '\uFEFF Name , "Company" , Amount , Joined , Zip , Active ',
+    ' Alice , "Acme "Super" Corp" , "$1,234.50" , 03/15/2026 , 07030 , true ',
+    " , , , , , , ",
+    ' Alice , "Acme "Super" Corp" , "$1,234.50" , 03/15/2026 , 07030 , true ',
+    ' Bob , Beta LLC , "($45.00)" , "Mar 20, 2026" , 10001 , false ',
+    ' Carol , Gamma Inc , "€2,500.75" , 2026/04/01 , 02138 , true ',
+  ].join("\r\n");
+
+  const res = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "payment-signature": makeBaseV2PaymentHeader("10000"),
+      },
+      body: JSON.stringify({ csv: messyCsv }),
+    }),
+    env
+  );
+
+  assert.equal(res.status, 200);
+  const receipt = decodeBase64Json(res.headers.get("payment-response"));
+  assert.equal(receipt.success, true);
+  assert.ok(receipt.transaction.startsWith("0x"));
+  assert.equal(res.headers.get("x-payment-response"), res.headers.get("payment-response"));
+
+  const data = await res.json();
+  assert.deepEqual(data.columns, ["Name", "Company", "Amount", "Joined", "Zip", "Active"]);
+  assert.equal(data.rows.length, 3);
+  assert.equal(data.rows[0].Name, "Alice");
+  assert.equal(data.rows[0].Company, 'Acme "Super" Corp');
+  assert.equal(data.rows[0].Amount, 1234.5);
+  assert.equal(data.rows[0].Joined, "2026-03-15");
+  assert.equal(data.rows[0].Zip, "07030", "Leading-zero ZIP must stay string");
+  assert.equal(data.rows[0].Active, true);
+  assert.equal(data.rows[1].Amount, -45);
+  assert.equal(data.rows[1].Joined, "2026-03-20");
+  assert.equal(data.rows[2].Amount, 2500.75);
+  assert.equal(data.rows[2].Joined, "2026-04-01");
+
+  assert.equal(data.stats.had_bom, true);
+  assert.equal(data.stats.blank_rows_removed, 1);
+  assert.equal(data.stats.duplicate_rows_removed, 1);
+  assert.ok(data.stats.repaired_quotes >= 2);
+  assert.equal(data.stats.dates_normalized, 3);
+  assert.equal(data.stats.numbers_normalized, 3);
+
+  const amountSchema = data.inferred_schema.find((s) => s.name === "Amount");
+  assert.equal(amountSchema.type, "number");
+  assert.equal(amountSchema.min, -45);
+  assert.equal(amountSchema.max, 2500.75);
+
+  const joinedSchema = data.inferred_schema.find((s) => s.name === "Joined");
+  assert.equal(joinedSchema.type, "date");
+
+  // Verify strict PayAI v2 calls
+  const verifyCall = calls.find((c) => c.url.endsWith("/verify"));
+  const settleCall = calls.find((c) => c.url.endsWith("/settle"));
+  assert.ok(verifyCall && settleCall);
+  assert.equal(verifyCall.body.x402Version, 2);
+  assert.equal(verifyCall.body.paymentRequirements.amount, "10000");
+  assert.equal(verifyCall.body.paymentRequirements.maxAmountRequired, undefined);
+
+  // Also test direct TSV cleaning unit & raw text/csv request with legacy v1 X-PAYMENT
+  const tsvRes = cleanCsv("Item\tDate\tPrice\nWidget\tMar 20, 2026\t€2,500.75\nGadget\t15-Apr-2026\t$25.50");
+  assert.equal(tsvRes.stats.delimiter_detected, "\t");
+  assert.equal(tsvRes.rows[0].Date, "2026-03-20");
+  assert.equal(tsvRes.rows[0].Price, 2500.75);
+  assert.equal(tsvRes.rows[1].Date, "2026-04-15");
+  assert.equal(tsvRes.rows[1].Price, 25.5);
+
+  const v1Header = encodeBase64Json({
+    x402Version: 1,
+    scheme: "exact",
+    network: "base",
+    payload: { signature: "0xv1sig", authorization: {} },
+  });
+  const rawCsvRes = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, {
+      method: "POST",
+      headers: {
+        "content-type": "text/csv",
+        "x-payment": v1Header,
+      },
+      body: "a,b\n1,$10.00\n",
+    }),
+    env
+  );
+  assert.equal(rawCsvRes.status, 200);
+  const rawCsvData = await rawCsvRes.json();
+  assert.equal(rawCsvData.rows[0].b, 10);
+});
+
+test("Paid GET /api/v1/page-tables extracts clean Markdown, structured tables (including colspan/rowspan), headings, metadata, and outbound links", async () => {
+  const sampleHtml = `<!doctype html>
+  <html lang="en">
+  <head>
+    <title>Quarterly Pricing &amp; Metrics</title>
+    <link rel="canonical" href="https://data.example/reports/q1" />
+    <meta name="description" content="Official Q1 SaaS pricing and revenue metrics." />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Q1 Metrics"}</script>
+    <style>.hidden { display: none; }</style>
+  </head>
+  <body>
+    <nav><a href="/home">Home</a><a href="/login">Login</a></nav>
+    <main>
+      <h1>Q1 SaaS Revenue</h1>
+      <p>Summary of tier performance. See <a href="/methodology">Methodology</a> or <a href="https://sec.gov/edgar">SEC Filings</a>.</p>
+      <h2>Plan Breakdown</h2>
+      <table>
+        <caption>Active Plans</caption>
+        <thead>
+          <tr><th>Plan</th><th>Price</th><th>Users</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Starter</td><td>$19/mo</td><td>1,200</td></tr>
+          <tr><td>Pro</td><td>$99/mo</td><td>450</td></tr>
+        </tbody>
+      </table>
+      <table>
+        <tr><th>Region</th><th colspan="2">Quarter</th></tr>
+        <tr><td rowspan="2">North America</td><td>Q1</td><td>$120,000</td></tr>
+        <tr><td>Q2</td><td>$145,000</td></tr>
+      </table>
+    </main>
+    <script>console.log("tracking noise");</script>
+    <footer>Copyright 2026</footer>
+  </body>
+  </html>`;
+
+  const { fetchImpl } = makeMockFacilitatorFetch({
+    settleResponse: {
+      success: true,
+      transaction: "5mockSolanaTxSignature111111111111111111111111111111111111",
+      network: DEFAULT_CONFIG.solanaNetworkV2,
+      payer: "7mockSolanaPayer1111111111111111111111111111",
+    },
+    upstreamRoutes: {
+      "https://data.example/reports/q1": {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+        body: sampleHtml,
+      },
+    },
+  });
+
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const res = await worker.fetch(
+    new Request(
+      `${TEST_ORIGIN}/api/v1/page-tables?url=${encodeURIComponent("https://data.example/reports/q1")}`,
+      {
+        method: "GET",
+        headers: { "payment-signature": makeSolanaV2PaymentHeader("10000") },
+      }
+    ),
+    env
+  );
+
+  assert.equal(res.status, 200);
+  const receipt = decodeBase64Json(res.headers.get("payment-response"));
+  assert.equal(receipt.network, DEFAULT_CONFIG.solanaNetworkV2);
+  assert.equal(receipt.success, true);
+
+  const data = await res.json();
+  assert.equal(data.title, "Quarterly Pricing & Metrics");
+  assert.equal(data.canonical_url, "https://data.example/reports/q1");
+  assert.equal(data.meta_description, "Official Q1 SaaS pricing and revenue metrics.");
+  assert.equal(data.tables.length, 2);
+
+  // Table 1
+  assert.equal(data.tables[0].caption, "Active Plans");
+  assert.deepEqual(data.tables[0].headers, ["Plan", "Price", "Users"]);
+  assert.deepEqual(data.tables[0].records[0], { Plan: "Starter", Price: "$19/mo", Users: "1,200" });
+  assert.deepEqual(data.tables[0].records[1], { Plan: "Pro", Price: "$99/mo", Users: "450" });
+
+  // Table 2 with colspan + rowspan expansion
+  assert.equal(data.tables[1].row_count, 2);
+  assert.equal(data.tables[1].rows[0][0], "North America");
+  assert.equal(data.tables[1].rows[1][0], "North America");
+  assert.equal(data.tables[1].rows[1][2], "$145,000");
+
+  // Clean Markdown stripped script/style/nav/footer
+  assert.match(data.markdown, /# Q1 SaaS Revenue/);
+  assert.match(data.markdown, /## Plan Breakdown/);
+  assert.doesNotMatch(data.markdown, /tracking noise/);
+  assert.doesNotMatch(data.markdown, /Copyright 2026/);
+
+  // Headings, JSON-LD, links
+  assert.deepEqual(data.headings, [
+    { level: 1, text: "Q1 SaaS Revenue" },
+    { level: 2, text: "Plan Breakdown" },
+  ]);
+  assert.equal(data.json_ld.length, 1);
+  assert.equal(data.json_ld[0]["@type"], "Article");
+  const secLink = data.links.find((l) => l.href === "https://sec.gov/edgar");
+  assert.ok(secLink && secLink.external === true);
+  const methLink = data.links.find((l) => l.href === "https://data.example/methodology");
+  assert.ok(methLink && methLink.external === false);
+});
+
+test("Paid POST /api/v1/html-to-markdown converts HTML deterministically and extracts emails, prices, dates, JSON-LD, and tables", async () => {
+  const { fetchImpl } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const html = `
+    <article>
+      <script type="application/ld+json">{"@type":"Product","name":"API Credits","offers":{"price":"49.99"}}</script>
+      <h1>Invoice #204</h1>
+      <p>Billing contact: <strong>billing@acme.example</strong> or support@acme.example.</p>
+      <p>Issued on March 15, 2026. Due by 2026-04-01. Subtotal: $49.99, EU fee: €12.50, bonus: 25 USDC.</p>
+      <table>
+        <tr><th>SKU</th><th>Price</th></tr>
+        <tr><td>PRO-01</td><td>$49.99</td></tr>
+      </table>
+    </article>
+  `;
+
+  const res = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/html-to-markdown`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-payment": makeBaseV2PaymentHeader("5000"),
+      },
+      body: JSON.stringify({ html, base_url: "https://acme.example" }),
+    }),
+    env
+  );
+
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.match(data.markdown, /# Invoice #204/);
+  assert.match(data.markdown, /\*\*billing@acme\.example\*\*/);
+  assert.deepEqual(data.entities.emails, ["billing@acme.example", "support@acme.example"]);
+  assert.ok(data.entities.prices.some((p) => p.currency === "USD" && p.amount === 49.99));
+  assert.ok(data.entities.prices.some((p) => p.currency === "EUR" && p.amount === 12.5));
+  assert.ok(data.entities.prices.some((p) => p.currency === "USDC" && p.amount === 25));
+  assert.deepEqual(data.entities.dates, ["2026-03-15", "2026-04-01"]);
+  assert.equal(data.json_ld.length, 1);
+  assert.equal(data.tables.length, 1);
+  assert.deepEqual(data.tables[0].records[0], { SKU: "PRO-01", Price: "$49.99" });
+
+  // Unit check of extractDocument raw fragment
+  const quick = extractDocument("<p>Hello <em>world</em></p>");
+  assert.equal(quick.markdown, "Hello *world*");
+});
+
+test("Payment middleware rejects tampered requirements, failed verify, and failed settle safely", async () => {
+  const env = createMockEnv();
+
+  // 1. Tampered payTo address must be rejected before facilitator is ever called
+  {
+    const { fetchImpl, calls } = makeMockFacilitatorFetch();
+    const worker = createWorker({ fetchImpl });
+    const tamperedHeader = encodeBase64Json({
+      x402Version: 2,
+      accepted: {
+        scheme: "exact",
+        network: DEFAULT_CONFIG.baseNetworkV2,
+        amount: "10000",
+        asset: DEFAULT_CONFIG.baseUsdcAsset,
+        payTo: "0x000000000000000000000000000000000000dead",
+      },
+      payload: {},
+    });
+    const res = await worker.fetch(
+      new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, {
+        method: "POST",
+        headers: { "payment-signature": tamperedHeader, "content-type": "text/csv" },
+        body: "a,b\n1,2",
+      }),
+      env
+    );
+    assert.equal(res.status, 402);
+    assert.equal(calls.length, 0, "Tampered payTo must be rejected locally without facilitator calls");
+  }
+
+  // 2. Failed verify must NOT call settle or return data
+  {
+    const { fetchImpl, calls } = makeMockFacilitatorFetch({
+      verifyResponse: { isValid: false, invalidReason: "invalid_signature" },
+    });
+    const worker = createWorker({ fetchImpl });
+    const res = await worker.fetch(
+      new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, {
+        method: "POST",
+        headers: { "payment-signature": makeBaseV2PaymentHeader("10000"), "content-type": "text/csv" },
+        body: "a,b\n1,2",
+      }),
+      env
+    );
+    assert.equal(res.status, 402);
+    assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 0);
+  }
+
+  // 3. Failed settle must return 402 and never leak unpaid data
+  {
+    const { fetchImpl } = makeMockFacilitatorFetch({
+      settleResponse: { success: false, errorReason: "insufficient_funds" },
+    });
+    const worker = createWorker({ fetchImpl });
+    const res = await worker.fetch(
+      new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, {
+        method: "POST",
+        headers: { "payment-signature": makeBaseV2PaymentHeader("10000"), "content-type": "text/csv" },
+        body: "a,b\n1,2",
+      }),
+      env
+    );
+    assert.equal(res.status, 402);
+    const body = await res.json();
+    assert.equal(body.details.stage, "settle");
+  }
+});
+
+test("LIVE probe against https://facilitator.payai.network/supported & /verify confirms 100% live wire compatibility", async () => {
+  clearFeePayerCache();
+
+  // 1. Live /supported check
+  const supRes = await fetch("https://facilitator.payai.network/supported");
+  assert.equal(supRes.status, 200);
+  const sup = await supRes.json();
+  const kinds = sup.kinds || [];
+
+  const liveBaseV2 = kinds.find(
+    (k) => k.x402Version === 2 && k.scheme === "exact" && k.network === DEFAULT_CONFIG.baseNetworkV2
+  );
+  const liveSolV2 = kinds.find(
+    (k) => k.x402Version === 2 && k.scheme === "exact" && k.network === DEFAULT_CONFIG.solanaNetworkV2
+  );
+  assert.ok(liveBaseV2, "PayAI live /supported must include Base v2 eip155:8453 exact");
+  assert.ok(liveSolV2, "PayAI live /supported must include Solana v2 solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp exact");
+  assert.ok(liveSolV2.extra?.feePayer, "PayAI live Solana v2 kind must publish feePayer");
+  assert.ok(Array.isArray(sup.extensions) && sup.extensions.includes("bazaar"));
+
+  // 2. Live /health through real worker
+  const liveWorker = createWorker();
+  const healthRes = await liveWorker.fetch(new Request(`${TEST_ORIGIN}/health`), {});
+  assert.equal(healthRes.status, 200);
+  const health = await healthRes.json();
+  assert.equal(health.status, "ok");
+  assert.equal(health.facilitator.reachable, true);
+  assert.equal(health.facilitator.base_v2_supported, true);
+  assert.equal(health.facilitator.solana_v2_supported, true);
+
+  // 3. Generate a real 402 challenge from our worker and validate BOTH accepts[] entries against live PayAI /verify
+  const challengeRes = await liveWorker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, { method: "POST" }),
+    {}
+  );
+  assert.equal(challengeRes.status, 402);
+  const challenge = await challengeRes.json();
+
+  // Base v2 requirement must pass PayAI schema validation (only failing on empty dummy signature payload, NOT invalid_payment_requirements)
+  const baseReq = challenge.accepts.find((a) => a.network === DEFAULT_CONFIG.baseNetworkV2);
+  const baseVerifyRes = await fetch("https://facilitator.payai.network/verify", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      x402Version: 2,
+      paymentPayload: { x402Version: 2, accepted: baseReq, payload: {} },
+      paymentRequirements: baseReq,
+    }),
+  });
+  const baseVerify = await baseVerifyRes.json();
+  assert.notEqual(
+    baseVerify.invalidReason,
+    "invalid_payment_requirements",
+    `PayAI rejected Base v2 paymentRequirements: ${JSON.stringify(baseVerify)}`
+  );
+
+  // Solana v2 requirement must pass PayAI schema validation (only failing on dummy tx decode, NOT invalid_payment_requirements)
+  const solReq = challenge.accepts.find((a) => a.network === DEFAULT_CONFIG.solanaNetworkV2);
+  assert.equal(solReq.extra.feePayer, liveSolV2.extra.feePayer);
+  const solVerifyRes = await fetch("https://facilitator.payai.network/verify", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      x402Version: 2,
+      paymentPayload: { x402Version: 2, accepted: solReq, payload: { transaction: "AAAA" } },
+      paymentRequirements: solReq,
+    }),
+  });
+  const solVerify = await solVerifyRes.json();
+  assert.notEqual(
+    solVerify.invalidReason,
+    "invalid_payment_requirements",
+    `PayAI rejected Solana v2 paymentRequirements: ${JSON.stringify(solVerify)}`
+  );
+});

@@ -1,0 +1,14 @@
+name = "x402-data-worker"
+main = "src/worker.mjs"
+compatibility_date = "2026-04-01"
+workers_dev = true
+
+[vars]
+SERVICE_NAME = "x402 Data & Web Extraction API"
+FACILITATOR_URL = "https://facilitator.payai.network"
+BASE_PAY_TO = "0xe4c8739bCC488bD98978CE976511735e0499d432"
+SOLANA_PAY_TO = "89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG"
+SOLANA_FEE_PAYER = "CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww"
+PAYMENT_TIMEOUT_SECONDS = "300"
+FETCH_TIMEOUT_MS = "10000"
+MAX_FETCH_BYTES = "2097152"

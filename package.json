@@ -1,0 +1,34 @@
+{
+  "name": "x402-data-worker",
+  "version": "1.0.0",
+  "description": "Zero-KYC x402 paid data cleaning and web extraction API for Cloudflare Workers, Vercel, and Node.js backed by PayAI Facilitator (Base USDC + Solana USDC).",
+  "type": "module",
+  "main": "src/worker.mjs",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "wrangler dev",
+    "test": "node --test tests/worker.test.mjs",
+    "dry-run": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy"
+  },
+  "keywords": [
+    "x402",
+    "payai",
+    "bazaar",
+    "cloudflare-workers",
+    "usdc",
+    "base",
+    "solana",
+    "csv",
+    "markdown",
+    "tables",
+    "scraping"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "^4.171.0"
+  }
+}

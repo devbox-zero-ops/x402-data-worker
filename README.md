@@ -1,0 +1,66 @@
+# x402 Data & Web Extraction API (`x402-data-worker`)
+
+Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API for deterministic CSV/TSV cleaning, SSRF-safe HTML table extraction, and HTML-to-Markdown conversion. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
+
+Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js 20+** (`npm start`).
+
+## Self-Custody Settlement Configuration
+
+- **Facilitator:** `https://facilitator.payai.network`
+- **Base Mainnet (`eip155:8453`, USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`):** `0xe4c8739bCC488bD98978CE976511735e0499d432`
+- **Solana Mainnet (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, USDC `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`):** `89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG`
+- **PayAI Solana Fee Payer:** `CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww` (auto-refreshed & cached from `/supported`)
+
+## Endpoints
+
+### Free Discovery (`HTTP 200`)
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/` | JSON & HTML API directory, pricing table, wallet info, and client snippets |
+| `GET` | `/health` | Live service health + PayAI Facilitator `/supported` connectivity check |
+| `GET` | `/.well-known/x402` | Standard machine-readable x402 Bazaar / `x402scan.com` discovery manifest |
+| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `x-payment-info` metadata and JSON schemas |
+
+### Paid Pay-Per-Call (`HTTP 402` when unpaid)
+| Method | Path | Price | Atomic USDC | Capabilities |
+| --- | --- | --- | --- | --- |
+| `POST` | `/api/v1/csv-clean` | `$0.01` | `10000` | Strips BOM, detects delimiter, repairs broken quotes, trims whitespace, normalizes dates (`YYYY-MM-DD`) & currency (`$1,234.50 -> 1234.5`), deduplicates rows, infers column schema |
+| `GET` | `/api/v1/page-tables?url=...` | `$0.01` | `10000` | SSRF-safe public URL fetch, boilerplate-stripped LLM Markdown, all HTML `<table>` elements (with `colspan`/`rowspan`) as row objects, headings, canonical URL, meta description, JSON-LD, outbound links |
+| `POST` | `/api/v1/html-to-markdown` | `$0.005` | `5000` | Deterministic HTML (or public URL) to structured Markdown + extracted emails, prices, dates, JSON-LD, headings, links, and tables |
+
+## Protocol Details (Verified Live Against `facilitator.payai.network`)
+
+- Emits canonical **x402 v2** `HTTP 402` responses with Base64-encoded `PAYMENT-REQUIRED` header and matching JSON body (`x402Version: 2`, `accepts[].amount`, CAIP-2 networks `eip155:8453` and `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, EIP-3009 USDC `extra: { name: "USD Coin", version: "2" }`, Solana `extra: { feePayer }`, and `extensions.bazaar` discovery metadata).
+- Accepts both `PAYMENT-SIGNATURE` (v2) and `X-PAYMENT` (v1/v2) headers, verifies with `POST https://facilitator.payai.network/verify`, runs the handler, and **only** calls `POST https://facilitator.payai.network/settle` when the handler returns `2xx` (never charging callers on invalid inputs or blocked/unreachable URLs).
+- Returns Base64 settlement receipts in both `PAYMENT-RESPONSE` and `X-PAYMENT-RESPONSE`.
+
+## Testing & Dry-Run
+
+```bash
+npm test
+npx wrangler deploy --dry-run
+```
+
+## Deployment
+
+### Cloudflare Workers (Zero-Cost Free Tier)
+```bash
+npx wrangler login
+npx wrangler deploy
+```
+
+### Vercel Edge
+```bash
+npx vercel --prod
+```
+
+### Node.js Local / VPS Server
+```bash
+PORT=8787 npm start
+```
+
+## Registering on x402scan / PayAI Bazaar
+
+1. Deploy the worker to your public HTTPS domain (e.g., `https://x402-data-worker.<subdomain>.workers.dev`).
+2. Verify `GET /health` shows `"status": "ok"` and `GET /.well-known/x402` lists all 3 paid resource URLs.
+3. Submit your base origin or each paid endpoint URL on `https://www.x402scan.com` (and/or complete a single real `$0.005–$0.01` test payment through PayAI Facilitator so PayAI Bazaar automatically indexes the `extensions.bazaar` metadata!).
