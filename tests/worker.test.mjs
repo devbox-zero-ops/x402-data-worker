@@ -150,7 +150,14 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   assert.equal(dirJson.facilitator, "https://facilitator.payai.network");
   assert.equal(dirJson.wallets.base.payTo, "0xe4c8739bCC488bD98978CE976511735e0499d432");
   assert.equal(dirJson.wallets.solana.payTo, "89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG");
-  assert.equal(dirJson.endpoints.length, 3);
+  assert.equal(dirJson.endpoints.length, 7);
+
+  // GET /favicon.ico & /icon.svg
+  const favRes = await worker.fetch(new Request(`${TEST_ORIGIN}/favicon.ico`), env);
+  assert.equal(favRes.status, 200);
+  assert.match(favRes.headers.get("content-type") || "", /image\/svg\+xml/i);
+  const iconRes = await worker.fetch(new Request(`${TEST_ORIGIN}/icon.svg`), env);
+  assert.equal(iconRes.status, 200);
 
   // GET / (HTML for browsers)
   const dirHtmlRes = await worker.fetch(new Request(`${TEST_ORIGIN}/`, { headers: { accept: "text/html" } }), env);
@@ -171,9 +178,13 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
     `${TEST_ORIGIN}/api/v1/csv-clean`,
     `${TEST_ORIGIN}/api/v1/page-tables`,
     `${TEST_ORIGIN}/api/v1/html-to-markdown`,
+    `${TEST_ORIGIN}/api/v1/url-meta`,
+    `${TEST_ORIGIN}/api/v1/json-normalize`,
+    `${TEST_ORIGIN}/api/v1/rss-json`,
+    `${TEST_ORIGIN}/api/v1/crypto-primary`,
   ]);
   const allTags = new Set(wk.endpoints.flatMap((e) => e.tags));
-  for (const requiredTag of ["csv", "data-cleaning", "scraping", "markdown", "tables", "html", "extract"]) {
+  for (const requiredTag of ["csv", "data-cleaning", "scraping", "markdown", "tables", "html", "extract", "metadata", "json", "rss", "crypto"]) {
     assert.ok(allTags.has(requiredTag), `Missing required tag: ${requiredTag}`);
   }
 
@@ -182,9 +193,17 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   assert.equal(oapiRes.status, 200);
   const oapi = await oapiRes.json();
   assert.equal(oapi.openapi, "3.1.0");
+  assert.equal(oapi.info.contact.email, "chenweiyi0827@gmail.com");
+  assert.deepEqual(oapi.paths["/"].get.security, []);
+  assert.deepEqual(oapi.paths["/health"].get.security, []);
+  assert.deepEqual(oapi.paths["/.well-known/x402"].get.security, []);
   assert.ok(oapi.paths["/api/v1/csv-clean"].post["x-payment-info"]);
   assert.ok(oapi.paths["/api/v1/page-tables"].get["x-payment-info"]);
   assert.ok(oapi.paths["/api/v1/html-to-markdown"].post["x-payment-info"]);
+  assert.ok(oapi.paths["/api/v1/url-meta"].get["x-payment-info"]);
+  assert.ok(oapi.paths["/api/v1/json-normalize"].post["x-payment-info"]);
+  assert.ok(oapi.paths["/api/v1/rss-json"].get["x-payment-info"]);
+  assert.ok(oapi.paths["/api/v1/crypto-primary"].get["x-payment-info"]);
 
   // GET /health
   const healthRes = await worker.fetch(new Request(`${TEST_ORIGIN}/health`), env);
@@ -204,6 +223,10 @@ test("Unpaid requests return exact PayAI x402 v2 HTTP 402 with PAYMENT-REQUIRED 
     { method: "POST", path: "/api/v1/csv-clean", expectedAmount: "10000" },
     { method: "GET", path: "/api/v1/page-tables", expectedAmount: "10000" },
     { method: "POST", path: "/api/v1/html-to-markdown", expectedAmount: "5000" },
+    { method: "GET", path: "/api/v1/url-meta", expectedAmount: "3000" },
+    { method: "POST", path: "/api/v1/json-normalize", expectedAmount: "5000" },
+    { method: "GET", path: "/api/v1/rss-json", expectedAmount: "3000" },
+    { method: "GET", path: "/api/v1/crypto-primary", expectedAmount: "2000" },
   ];
 
   for (const c of cases) {
@@ -734,4 +757,216 @@ test("LIVE probe against https://facilitator.payai.network/supported & /verify c
     "invalid_payment_requirements",
     `PayAI rejected Solana v2 paymentRequirements: ${JSON.stringify(solVerify)}`
   );
+});
+
+test("Paid GET /api/v1/url-meta unfurls OpenGraph, Twitter Cards, favicon, feeds, and JSON-LD", async () => {
+  const html = `
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <title>Agent Protocols 2026</title>
+        <meta name="description" content="Complete x402 guide" />
+        <meta name="author" content="DevBox" />
+        <meta property="og:title" content="Agent Protocols OG" />
+        <meta property="og:image" content="/img/og.png" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <link rel="canonical" href="https://docs.example/x402" />
+        <link rel="icon" href="/assets/fav.svg" />
+        <link rel="alternate" type="application/rss+xml" title="Blog RSS" href="/feed.xml" />
+        <script type="application/ld+json">{"@type":"TechArticle","headline":"x402"}</script>
+      </head>
+      <body><h1>Agent Protocols</h1><p>Zero-KYC USDC micropayments.</p><img src="/a.png" /></body>
+    </html>
+  `;
+  const { fetchImpl } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      "https://docs.example/x402": { body: html, headers: { "content-type": "text/html; charset=utf-8" } },
+    },
+  });
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const res = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/url-meta?url=${encodeURIComponent("https://docs.example/x402")}`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.title, "Agent Protocols 2026");
+  assert.equal(data.description, "Complete x402 guide");
+  assert.equal(data.author, "DevBox");
+  assert.equal(data.open_graph.image, "https://docs.example/img/og.png");
+  assert.equal(data.twitter_card.card, "summary_large_image");
+  assert.equal(data.favicon, "https://docs.example/assets/fav.svg");
+  assert.equal(data.feeds.length, 1);
+  assert.equal(data.feeds[0].url, "https://docs.example/feed.xml");
+  assert.equal(data.json_ld[0]["@type"], "TechArticle");
+  assert.equal(data.stats.image_count, 1);
+});
+
+test("Paid POST /api/v1/json-normalize repairs fenced messy JSON/JSONL, flattens, dedupes, and infers schema", async () => {
+  const { fetchImpl } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const messy = "```json\n[\n  // duplicate row with trailing comma\n  {\"user\": {\"name\": \" Alice \"}, \"amount\": \"$1,250.50\", \"active\": \"true\",},\n  {\"user\": {\"name\": \"Alice\"}, \"amount\": \"$1,250.50\", \"active\": \"true\"},\n  {\"user\": {\"name\": \"Bob\"}, \"amount\": \"N/A\", \"active\": \"false\",}\n]\n```";
+  const res = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/json-normalize`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "payment-signature": makeBaseV2PaymentHeader("5000"),
+      },
+      body: JSON.stringify({ raw: messy, flatten: true, dedupe: true }),
+    }),
+    env
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.stats.raw_records, 3);
+  assert.equal(data.stats.clean_records, 2);
+  assert.equal(data.stats.duplicates_removed, 1);
+  assert.equal(data.stats.repaired_syntax, true);
+  assert.deepEqual(data.columns, ["user.name", "amount", "active"]);
+  assert.equal(data.records[0]["user.name"], "Alice");
+  assert.equal(data.records[0].amount, 1250.5);
+  assert.equal(data.records[0].active, true);
+  assert.equal(data.records[1].amount, null);
+  assert.match(data.flattened_csv, /user\.name,amount,active/);
+
+  // JSONL test
+  const jsonlRes = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/json-normalize`, {
+      method: "POST",
+      headers: {
+        "content-type": "text/plain",
+        "payment-signature": makeSolanaV2PaymentHeader("5000"),
+      },
+      body: '{"id":1,"tag":"a"}\n{"id":2,"tag":"b"}\n',
+    }),
+    env
+  );
+  assert.equal(jsonlRes.status, 200);
+  const jsonlData = await jsonlRes.json();
+  assert.equal(jsonlData.format_detected, "jsonl");
+  assert.equal(jsonlData.records.length, 2);
+});
+
+test("Paid GET /api/v1/rss-json parses RSS 2.0, Atom 1.0, and JSON Feed cleanly", async () => {
+  const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <title>Agent News</title>
+      <link>https://news.example/</link>
+      <description>AI economy feed</description>
+      <item>
+        <title><![CDATA[x402 Passes 8M Txns]]></title>
+        <link>https://news.example/p1</link>
+        <guid>p1</guid>
+        <pubDate>Sat, 05 Dec 2026 12:00:00 GMT</pubDate>
+        <category>crypto</category>
+        <description><![CDATA[<p>Hello <b>world</b> &amp; agents.</p>]]></description>
+      </item>
+      <item>
+        <title>Second Item</title>
+        <link>/p2</link>
+        <pubDate>Sat, 05 Dec 2026 13:00:00 GMT</pubDate>
+      </item>
+    </channel></rss>`;
+  const atomXml = `<?xml version="1.0" encoding="utf-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <title>Atom Feed</title>
+      <link href="https://atom.example/" rel="alternate" />
+      <entry>
+        <id>tag:atom.example,2026:1</id>
+        <title>Atom Release</title>
+        <link href="/rel/1" rel="alternate" />
+        <updated>2026-12-05T15:00:00Z</updated>
+        <author><name>Jane</name></author>
+        <summary>Release notes</summary>
+      </entry>
+    </feed>`;
+
+  const { fetchImpl } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      "https://news.example/rss.xml": { body: rssXml, headers: { "content-type": "application/rss+xml" } },
+      "https://atom.example/atom.xml": { body: atomXml, headers: { "content-type": "application/atom+xml" } },
+    },
+  });
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const res = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/rss-json?url=${encodeURIComponent("https://news.example/rss.xml")}&limit=1`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res.status, 200);
+  const rss = await res.json();
+  assert.equal(rss.feed_type, "rss");
+  assert.equal(rss.total_items_found, 2);
+  assert.equal(rss.item_count, 1);
+  assert.equal(rss.items[0].title, "x402 Passes 8M Txns");
+  assert.equal(rss.items[0].published_at, "2026-12-05T12:00:00.000Z");
+  assert.match(rss.items[0].summary, /Hello world & agents\./);
+
+  const atomRes = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/rss-json?url=${encodeURIComponent("https://atom.example/atom.xml")}`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(atomRes.status, 200);
+  const atom = await atomRes.json();
+  assert.equal(atom.feed_type, "atom");
+  assert.equal(atom.items[0].link, "https://atom.example/rel/1");
+  assert.equal(atom.items[0].author, "Jane");
+});
+
+test("Paid GET /api/v1/crypto-primary aggregates multi-venue spot consensus and skips settlement on unknown symbol", async () => {
+  const { fetchImpl, calls } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      "https://api.exchange.coinbase.com/products/BTC-USD/ticker": {
+        body: JSON.stringify({ price: "98500.00", bid: "98499.00", ask: "98501.00", volume: "12000.5", time: "2026-12-06T00:00:00Z" }),
+        headers: { "content-type": "application/json" },
+      },
+      "https://api.kraken.com/0/public/Ticker?pair=XBTUSD": {
+        body: JSON.stringify({ error: [], result: { XXBTZUSD: { a: ["98505.0", "1", "1"], b: ["98503.0", "1", "1"], c: ["98504.0", "0.1"], v: ["1000", "8500.25"], o: "97000.0" } } }),
+        headers: { "content-type": "application/json" },
+      },
+      "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT": {
+        body: JSON.stringify({ lastPrice: "98502.00", bidPrice: "98501.50", askPrice: "98502.50", volume: "21000.0", priceChangePercent: "1.55", closeTime: 1796515200000 }),
+        headers: { "content-type": "application/json" },
+      },
+    },
+  });
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const res = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/crypto-primary?symbol=btc-usd`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("2000") },
+    }),
+    env
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.symbol, "BTC");
+  assert.equal(data.consensus.status, "healthy");
+  assert.equal(data.consensus.venues_succeeded, 3);
+  assert.equal(data.consensus.median_price_usd, 98502);
+  assert.ok(data.consensus.cross_venue_spread_bps < 1);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 1);
+
+  // Unknown symbol returns 404 and MUST NOT trigger settle
+  const badRes = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/crypto-primary?symbol=NOTACOIN999`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("2000") },
+    }),
+    env
+  );
+  assert.equal(badRes.status, 404);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 1);
 });

@@ -1,6 +1,8 @@
 # x402 Data & Web Extraction API (`x402-data-worker`)
 
-Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API for deterministic CSV/TSV cleaning, SSRF-safe HTML table extraction, and HTML-to-Markdown conversion. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
+Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API (`v1.1.0`) for deterministic CSV/JSON cleaning, SSRF-safe HTML table & metadata extraction, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, and multi-venue crypto spot consensus. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
+
+Live Production Origin: **`https://x402-data-worker.onrender.com`** · Indexed on **`x402scan.com`** & **`402directory.com`**.
 
 Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js 20+** (`npm start`).
 
@@ -19,7 +21,8 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 | `GET` | `/` | JSON & HTML API directory, pricing table, wallet info, and client snippets |
 | `GET` | `/health` | Live service health + PayAI Facilitator `/supported` connectivity check |
 | `GET` | `/.well-known/x402` | Standard machine-readable x402 Bazaar / `x402scan.com` discovery manifest |
-| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `x-payment-info` metadata and JSON schemas |
+| `GET` | `/favicon.ico` | Brand SVG icon (`image/svg+xml`, also `/icon.svg`) |
+| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `x-payment-info` metadata, contact info, and JSON schemas |
 
 ### Paid Pay-Per-Call (`HTTP 402` when unpaid)
 | Method | Path | Price | Atomic USDC | Capabilities |
@@ -27,6 +30,10 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 | `POST` | `/api/v1/csv-clean` | `$0.01` | `10000` | Strips BOM, detects delimiter, repairs broken quotes, trims whitespace, normalizes dates (`YYYY-MM-DD`) & currency (`$1,234.50 -> 1234.5`), deduplicates rows, infers column schema |
 | `GET` | `/api/v1/page-tables?url=...` | `$0.01` | `10000` | SSRF-safe public URL fetch, boilerplate-stripped LLM Markdown, all HTML `<table>` elements (with `colspan`/`rowspan`) as row objects, headings, canonical URL, meta description, JSON-LD, outbound links |
 | `POST` | `/api/v1/html-to-markdown` | `$0.005` | `5000` | Deterministic HTML (or public URL) to structured Markdown + extracted emails, prices, dates, JSON-LD, headings, links, and tables |
+| `GET` | `/api/v1/url-meta?url=...` | `$0.003` | `3000` | Fast SSRF-safe URL unfurler: title, description, canonical, favicon, OpenGraph (`og:*`), Twitter Cards, RSS/Atom feed discovery, JSON-LD, and headings preview |
+| `POST` | `/api/v1/json-normalize` | `$0.005` | `5000` | Repairs Markdown-fenced JSON, comments, trailing commas, and JSONL/NDJSON; flattens nested objects, coerces numbers/USD, deduplicates rows, infers schema, and emits CSV |
+| `GET` | `/api/v1/rss-json?url=...&limit=25` | `$0.003` | `3000` | SSRF-safe RSS 2.0, Atom 1.0, and JSON Feed parser with CDATA unwrap, ISO-8601 date normalization, and clean plain-text summaries |
+| `GET` | `/api/v1/crypto-primary?symbol=BTC` | `$0.002` | `2000` | Parallel multi-venue spot price consensus across Coinbase Exchange, Kraken, and Binance Vision with median/mean USD, cross-venue spread (bps), bid/ask spread, and 24h volume |
 
 ## Protocol Details (Verified Live Against `facilitator.payai.network`)
 

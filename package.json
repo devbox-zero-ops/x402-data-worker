@@ -1,6 +1,6 @@
 {
   "name": "x402-data-worker",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Zero-KYC x402 paid data cleaning and web extraction API for Cloudflare Workers, Vercel, and Node.js backed by PayAI Facilitator (Base USDC + Solana USDC).",
   "type": "module",
   "main": "src/worker.mjs",

@@ -304,7 +304,9 @@ export async function safeFetchHtml(rawUrl, options = {}) {
     timeoutMs = 10000,
     maxBytes = 2 * 1024 * 1024,
     maxRedirects = 5,
-    userAgent = "x402-data-worker/1.0 (+https://facilitator.payai.network)",
+    userAgent = "x402-data-worker/1.1 (+https://x402-data-worker.onrender.com)",
+    accept = "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,application/feed+json,application/xml,text/xml,text/plain;q=0.9,*/*;q=0.1",
+    allowFeeds = false,
   } = options;
 
   let currentUrl = assertSafePublicUrl(rawUrl);
@@ -322,7 +324,7 @@ export async function safeFetchHtml(rawUrl, options = {}) {
         signal: controller.signal,
         headers: {
           "user-agent": userAgent,
-          accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
+          accept,
           "accept-language": "en-US,en;q=0.9",
         },
       });
@@ -364,15 +366,22 @@ export async function safeFetchHtml(rawUrl, options = {}) {
       }
 
       const contentType = (response.headers.get("content-type") || "").toLowerCase();
-      if (
-        contentType &&
-        !contentType.includes("text/html") &&
-        !contentType.includes("application/xhtml") &&
-        !contentType.includes("text/plain") &&
-        !contentType.includes("application/xml") &&
-        !contentType.includes("text/xml")
-      ) {
-        const error = new Error(`Unsupported upstream content-type '${contentType}'. Expected HTML or text.`);
+      const allowedBase =
+        !contentType ||
+        contentType.includes("text/html") ||
+        contentType.includes("application/xhtml") ||
+        contentType.includes("text/plain") ||
+        contentType.includes("application/xml") ||
+        contentType.includes("text/xml") ||
+        contentType.includes("+xml");
+      const allowedFeed =
+        allowFeeds &&
+        (contentType.includes("application/feed+json") ||
+          contentType.includes("application/json") ||
+          contentType.includes("rss") ||
+          contentType.includes("atom"));
+      if (!allowedBase && !allowedFeed) {
+        const error = new Error(`Unsupported upstream content-type '${contentType}'. Expected HTML, XML/RSS, or text.`);
         error.status = 422;
         error.code = "unsupported_content_type";
         throw error;

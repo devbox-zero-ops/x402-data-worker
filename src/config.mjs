@@ -1,9 +1,9 @@
-export const SERVICE_VERSION = "1.0.0";
+export const SERVICE_VERSION = "1.1.0";
 
 export const DEFAULT_CONFIG = Object.freeze({
   serviceName: "x402 Data & Web Extraction API",
   serviceDescription:
-    "Deterministic pay-per-call CSV cleaning, SSRF-safe HTML table extraction, and HTML-to-Markdown conversion API settled in Base USDC and Solana USDC via PayAI Facilitator.",
+    "Deterministic pay-per-call CSV/JSON cleaning, SSRF-safe HTML table & metadata extraction, RSS/Atom-to-JSON feeds, and multi-venue crypto spot consensus settled in Base USDC and Solana USDC via PayAI Facilitator.",
   facilitatorUrl: "https://facilitator.payai.network",
   baseNetworkV2: "eip155:8453",
   baseNetworkV1: "base",
@@ -335,6 +335,363 @@ export const PAID_ROUTES = Object.freeze([
                   html: { type: "string", description: "Raw HTML document or fragment" },
                   url: { type: "string", format: "uri", description: "Public http(s) URL to fetch" },
                   base_url: { type: "string", format: "uri", description: "Optional base URL for relative links" },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "url-meta",
+    method: "GET",
+    path: "/api/v1/url-meta",
+    priceUsd: "0.003",
+    amountAtomic: "3000",
+    summary: "Fast SSRF-safe URL unfurler returning title, description, OpenGraph, Twitter Cards, favicon, RSS feeds, and JSON-LD",
+    description:
+      "Fetches a public HTTP(S) webpage with strict SSRF protection and extracts clean link-preview metadata: title, meta description, canonical URL, favicon, language, OpenGraph (og:*), Twitter Cards, discovered RSS/Atom feeds, JSON-LD blocks, and top headings.",
+    mimeType: "application/json",
+    tags: ["metadata", "opengraph", "scraping", "unfurl", "extract"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "GET",
+          queryParams: {
+            url: "https://example.com",
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            url: "https://example.com",
+            final_url: "https://example.com/",
+            status: 200,
+            title: "Example Domain",
+            description: "Illustrative example domain.",
+            canonical_url: "https://example.com/",
+            favicon: "https://example.com/favicon.ico",
+            language: "en",
+            open_graph: { title: "Example Domain", type: "website" },
+            twitter_card: {},
+            feeds: [],
+            json_ld: [],
+            headings_preview: [{ level: 1, text: "Example Domain" }],
+            stats: { bytes_fetched: 1256, redirects: 0, word_count: 25, feed_count: 0, json_ld_count: 0 },
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method", "queryParams"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["GET"] },
+              queryParams: {
+                type: "object",
+                required: ["url"],
+                properties: {
+                  url: {
+                    type: "string",
+                    format: "uri",
+                    description: "Public http:// or https:// URL to unfurl.",
+                  },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "json-normalize",
+    method: "POST",
+    path: "/api/v1/json-normalize",
+    priceUsd: "0.005",
+    amountAtomic: "5000",
+    summary: "Repair messy LLM JSON/JSONL, flatten nested objects, deduplicate records, infer schema, and export CSV",
+    description:
+      "Deterministic JSON/JSONL/NDJSON normalizer: strips Markdown code fences, repairs comments and trailing commas, parses arrays/objects/JSONL, flattens nested keys, coerces clean numbers/booleans/USD strings, deduplicates rows, infers rectangular column schema, and emits flattened CSV.",
+    mimeType: "application/json",
+    tags: ["json", "data-cleaning", "etl", "schema", "csv"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          body: {
+            raw: "```json\n[{\"user\":{\"name\":\"Alice\"},\"amount\":\"$1,250.00\",},{\"user\":{\"name\":\"Alice\"},\"amount\":\"$1,250.00\"}]\n```",
+            flatten: true,
+            dedupe: true,
+          },
+          bodyFields: {
+            raw: {
+              type: "string",
+              description: "Raw JSON, JSONL/NDJSON, or Markdown-fenced messy JSON string (provide raw or data).",
+            },
+            data: {
+              type: "object",
+              description: "Optional pre-parsed JSON object or array to flatten, dedupe, and profile.",
+            },
+            flatten: {
+              type: "boolean",
+              description: "Flatten nested objects with dot notation (default true).",
+            },
+            dedupe: {
+              type: "boolean",
+              description: "Remove exact duplicate normalized records (default true).",
+            },
+            coerce_numbers: {
+              type: "boolean",
+              description: "Coerce numeric, boolean, and USD currency strings (default true).",
+            },
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            format_detected: "json_array",
+            columns: ["user.name", "amount"],
+            records: [{ "user.name": "Alice", amount: 1250 }],
+            flattened_csv: "user.name,amount\nAlice,1250",
+            inferred_schema: [
+              { name: "user.name", type: "string", nullable: false, null_count: 0, unique_count: 1 },
+              { name: "amount", type: "number", nullable: false, null_count: 0, unique_count: 1, min: 1250, max: 1250 },
+            ],
+            stats: {
+              raw_records: 2,
+              clean_records: 1,
+              duplicates_removed: 1,
+              columns_count: 2,
+              repaired_syntax: true,
+              had_bom: false,
+            },
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["POST"] },
+              bodyType: { type: "string", enum: ["json", "text"] },
+              body: {
+                type: "object",
+                properties: {
+                  raw: { type: "string", description: "Messy JSON/JSONL string" },
+                  data: { description: "JSON object or array" },
+                  flatten: { type: "boolean", default: true },
+                  dedupe: { type: "boolean", default: true },
+                  coerce_numbers: { type: "boolean", default: true },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "rss-json",
+    method: "GET",
+    path: "/api/v1/rss-json",
+    priceUsd: "0.003",
+    amountAtomic: "3000",
+    summary: "SSRF-safe RSS 2.0, Atom 1.0, and JSON Feed parser returning clean normalized JSON items",
+    description:
+      "Fetches any public RSS 2.0, Atom 1.0, or JSON Feed URL with strict SSRF protection, unwraps CDATA and HTML entities, normalizes timestamps to ISO-8601, strips HTML into clean text summaries, and returns structured JSON items.",
+    mimeType: "application/json",
+    tags: ["rss", "atom", "feeds", "news", "extract"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "GET",
+          queryParams: {
+            url: "https://hnrss.org/frontpage",
+            limit: "10",
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            feed_type: "rss",
+            url: "https://hnrss.org/frontpage",
+            final_url: "https://hnrss.org/frontpage",
+            title: "Hacker News: Front Page",
+            link: "https://news.ycombinator.com/",
+            description: "Hacker News RSS",
+            updated_at: "2026-12-06T00:00:00.000Z",
+            total_items_found: 20,
+            item_count: 1,
+            items: [
+              {
+                id: "https://news.ycombinator.com/item?id=1",
+                title: "Example Post",
+                link: "https://example.com/post",
+                published_at: "2026-12-06T00:00:00.000Z",
+                author: "alice",
+                categories: ["tech"],
+                summary: "Clean text summary.",
+                content_text: "Clean text summary.",
+              },
+            ],
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method", "queryParams"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["GET"] },
+              queryParams: {
+                type: "object",
+                required: ["url"],
+                properties: {
+                  url: {
+                    type: "string",
+                    format: "uri",
+                    description: "Public RSS 2.0, Atom 1.0, or JSON Feed URL.",
+                  },
+                  limit: {
+                    type: "string",
+                    description: "Optional max items to return (1-100, default 25).",
+                  },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "crypto-primary",
+    method: "GET",
+    path: "/api/v1/crypto-primary",
+    priceUsd: "0.002",
+    amountAtomic: "2000",
+    summary: "Real-time multi-venue crypto spot consensus (Coinbase, Kraken, Binance) with spread and divergence check",
+    description:
+      "Queries Coinbase Exchange, Kraken, and Binance public spot APIs in parallel for any major ticker (BTC, ETH, SOL, LINK, ARB, OP, DOGE, etc.) and returns median/mean USD price, cross-venue divergence in bps, bid/ask spreads, 24h volume, and per-venue breakdown.",
+    mimeType: "application/json",
+    tags: ["crypto", "market-data", "prices", "finance", "oracle"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "GET",
+          queryParams: {
+            symbol: "BTC",
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            symbol: "BTC",
+            timestamp: "2026-12-06T00:00:00.000Z",
+            consensus: {
+              status: "healthy",
+              median_price_usd: 98500.5,
+              mean_price_usd: 98501.2,
+              min_price_usd: 98495.0,
+              max_price_usd: 98508.1,
+              cross_venue_spread_bps: 1.33,
+              avg_bid_ask_spread_bps: 0.45,
+              total_24h_volume_base: 41250.5,
+              venues_succeeded: 3,
+              venues_queried: 3,
+            },
+            venues: [
+              {
+                venue: "coinbase_exchange",
+                pair: "BTC-USD",
+                quote: "USD",
+                price_usd: 98500.5,
+                bid: 98499.0,
+                ask: 98502.0,
+                spread_bps: 0.3,
+                volume_24h_base: 12000,
+                change_24h_pct: null,
+                timestamp: "2026-12-06T00:00:00.000Z",
+              },
+            ],
+            elapsed_ms: 145,
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method", "queryParams"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["GET"] },
+              queryParams: {
+                type: "object",
+                required: ["symbol"],
+                properties: {
+                  symbol: {
+                    type: "string",
+                    description: "Base crypto ticker symbol (e.g. BTC, ETH, SOL, LINK, ARB, OP, DOGE).",
+                  },
                 },
               },
             },

@@ -1,4 +1,5 @@
 import { findPaidRoute, findPaidRouteByPath, resolveConfig } from "./config.mjs";
+import { fetchCryptoPrimary } from "./crypto-primary.mjs";
 import { cleanCsv } from "./csv-clean.mjs";
 import {
   buildOpenApiSpec,
@@ -8,8 +9,13 @@ import {
   handleHealth,
 } from "./discovery.mjs";
 import { extractDocument } from "./html-extract.mjs";
+import { normalizeJsonPayload } from "./json-normalize.mjs";
+import { parseFeed } from "./rss-parse.mjs";
 import { safeFetchHtml, SsrfBlockedError } from "./ssrf.mjs";
+import { extractUrlMeta } from "./url-meta.mjs";
 import { CORS_HEADERS, resolveSolanaFeePayer, withX402Payment } from "./x402.mjs";
+
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0b1020"/><rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="#5eead4" stroke-width="3"/><text x="32" y="40" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="22" font-weight="700" fill="#5eead4">402</text></svg>`;
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body, null, 2), {
@@ -280,6 +286,177 @@ async function handleHtmlToMarkdown(request, config, fetchImpl) {
   );
 }
 
+async function handleUrlMeta(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const targetUrl = urlObj.searchParams.get("url");
+
+  if (!targetUrl || !targetUrl.trim()) {
+    return jsonResponse(
+      { error: "Missing required 'url' query parameter.", code: "missing_url" },
+      400
+    );
+  }
+
+  let fetched;
+  try {
+    fetched = await safeFetchHtml(targetUrl, {
+      fetchImpl,
+      timeoutMs: config.fetchTimeoutMs,
+      maxBytes: config.maxFetchBytes,
+    });
+  } catch (err) {
+    const status = err instanceof SsrfBlockedError ? err.status : err?.status || 502;
+    return jsonResponse(
+      { error: err?.message || "Failed to fetch URL.", code: err?.code || "fetch_failed" },
+      status
+    );
+  }
+
+  const meta = extractUrlMeta(fetched.html, {
+    url: targetUrl,
+    finalUrl: fetched.finalUrl,
+    status: fetched.status,
+    bytes: fetched.bytes,
+    redirects: fetched.redirects,
+  });
+  return jsonResponse(meta, 200, { "cache-control": "no-store" });
+}
+
+async function handleJsonNormalize(request, config) {
+  let rawBody;
+  try {
+    rawBody = await readTextBodyLimited(request, config.maxInputBytes);
+  } catch (err) {
+    return jsonResponse({ error: err.message, code: err.code || "invalid_body" }, err.status || 400);
+  }
+
+  if (!rawBody || !rawBody.trim()) {
+    return jsonResponse(
+      { error: "Request body is empty. Supply JSON { raw }, JSON { data }, or raw JSON/JSONL text.", code: "missing_input" },
+      400
+    );
+  }
+
+  const contentType = (request.headers.get("content-type") || "").toLowerCase();
+  let inputPayload = rawBody;
+  let options = {};
+
+  if (contentType.includes("application/json")) {
+    try {
+      const parsed = JSON.parse(rawBody);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && ("raw" in parsed || "data" in parsed)) {
+        inputPayload = "raw" in parsed ? parsed.raw : parsed.data;
+        options = {
+          flatten: parsed.flatten,
+          dedupe: parsed.dedupe,
+          trim: parsed.trim,
+          coerce_numbers: parsed.coerce_numbers,
+          separator: parsed.separator,
+        };
+      } else {
+        inputPayload = parsed;
+      }
+    } catch {
+      // Allow messy JSON even with application/json header so agents can send broken JSON directly
+      inputPayload = rawBody;
+    }
+  }
+
+  try {
+    const result = normalizeJsonPayload(inputPayload, options);
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      { error: err?.message || "Failed to normalize JSON payload.", code: "json_normalize_error" },
+      400
+    );
+  }
+}
+
+async function handleRssJson(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const targetUrl = urlObj.searchParams.get("url");
+  const limitParam = urlObj.searchParams.get("limit");
+
+  if (!targetUrl || !targetUrl.trim()) {
+    return jsonResponse(
+      { error: "Missing required 'url' query parameter.", code: "missing_url" },
+      400
+    );
+  }
+
+  let fetched;
+  try {
+    fetched = await safeFetchHtml(targetUrl, {
+      fetchImpl,
+      timeoutMs: config.fetchTimeoutMs,
+      maxBytes: config.maxFetchBytes,
+      allowFeeds: true,
+      accept: "application/rss+xml,application/atom+xml,application/feed+json,application/xml,text/xml,application/json,text/plain;q=0.8,*/*;q=0.1",
+    });
+  } catch (err) {
+    const status = err instanceof SsrfBlockedError ? err.status : err?.status || 502;
+    return jsonResponse(
+      { error: err?.message || "Failed to fetch feed URL.", code: err?.code || "fetch_failed" },
+      status
+    );
+  }
+
+  try {
+    const parsed = parseFeed(fetched.html, {
+      url: targetUrl,
+      finalUrl: fetched.finalUrl,
+      limit: limitParam ? Number(limitParam) : 25,
+    });
+    return jsonResponse(
+      {
+        ...parsed,
+        stats: {
+          bytes_fetched: fetched.bytes,
+          redirects: fetched.redirects,
+          http_status: fetched.status,
+        },
+      },
+      200,
+      { "cache-control": "no-store" }
+    );
+  } catch (err) {
+    return jsonResponse(
+      { error: err?.message || "Failed to parse feed document.", code: "invalid_feed" },
+      422
+    );
+  }
+}
+
+async function handleCryptoPrimary(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const symbol = urlObj.searchParams.get("symbol");
+
+  if (!symbol || !symbol.trim()) {
+    return jsonResponse(
+      { error: "Missing required 'symbol' query parameter (e.g. ?symbol=BTC).", code: "missing_symbol" },
+      400
+    );
+  }
+
+  try {
+    const snapshot = await fetchCryptoPrimary(symbol, {
+      fetchImpl,
+      timeoutMs: Math.min(config.fetchTimeoutMs, 6500),
+    });
+    return jsonResponse(snapshot, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to fetch crypto spot consensus.",
+        code: err?.code || "crypto_fetch_failed",
+        ...(err?.venue_errors ? { venue_errors: err.venue_errors } : {}),
+      },
+      err?.status || 502
+    );
+  }
+}
+
 export function createWorker({ fetchImpl } = {}) {
   return {
     async fetch(request, env = {}, _ctx) {
@@ -298,6 +475,17 @@ export function createWorker({ fetchImpl } = {}) {
       // Free Discovery Endpoints
       if (method === "GET" && pathname === "/") {
         return handleDirectory(request, config, activeFetch);
+      }
+
+      if (method === "GET" && (pathname === "/favicon.ico" || pathname === "/icon.svg")) {
+        return new Response(FAVICON_SVG, {
+          status: 200,
+          headers: {
+            ...CORS_HEADERS,
+            "content-type": "image/svg+xml; charset=utf-8",
+            "cache-control": "public, max-age=86400",
+          },
+        });
       }
 
       if (method === "GET" && pathname === "/health") {
@@ -338,6 +526,18 @@ export function createWorker({ fetchImpl } = {}) {
             if (paidRoute.id === "html-to-markdown") {
               return handleHtmlToMarkdown(request, config, activeFetch);
             }
+            if (paidRoute.id === "url-meta") {
+              return handleUrlMeta(request, config, activeFetch);
+            }
+            if (paidRoute.id === "json-normalize") {
+              return handleJsonNormalize(request, config);
+            }
+            if (paidRoute.id === "rss-json") {
+              return handleRssJson(request, config, activeFetch);
+            }
+            if (paidRoute.id === "crypto-primary") {
+              return handleCryptoPrimary(request, config, activeFetch);
+            }
             return jsonResponse({ error: "Route handler missing." }, 500);
           },
         });
@@ -364,11 +564,16 @@ export function createWorker({ fetchImpl } = {}) {
           available_endpoints: [
             "GET /",
             "GET /health",
+            "GET /favicon.ico",
             "GET /.well-known/x402",
             "GET /openapi.json",
             "POST /api/v1/csv-clean",
             "GET /api/v1/page-tables?url=...",
             "POST /api/v1/html-to-markdown",
+            "GET /api/v1/url-meta?url=...",
+            "POST /api/v1/json-normalize",
+            "GET /api/v1/rss-json?url=...&limit=25",
+            "GET /api/v1/crypto-primary?symbol=BTC",
           ],
         },
         404

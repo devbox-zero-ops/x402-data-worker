@@ -72,9 +72,14 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
     accepts: buildAcceptsV2(route, config, solanaFeePayer),
   });
 
-  const csvRoute = PAID_ROUTES[0];
-  const pageRoute = PAID_ROUTES[1];
-  const mdRoute = PAID_ROUTES[2];
+  const routeById = Object.fromEntries(PAID_ROUTES.map((r) => [r.id, r]));
+  const csvRoute = routeById["csv-clean"];
+  const pageRoute = routeById["page-tables"];
+  const mdRoute = routeById["html-to-markdown"];
+  const metaRoute = routeById["url-meta"];
+  const jsonRoute = routeById["json-normalize"];
+  const rssRoute = routeById["rss-json"];
+  const cryptoRoute = routeById["crypto-primary"];
 
   return {
     openapi: "3.1.0",
@@ -82,16 +87,39 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
       title: config.serviceName,
       version: SERVICE_VERSION,
       description: config.serviceDescription,
+      contact: {
+        name: "DevBox ZeroOps",
+        email: "chenweiyi0827@gmail.com",
+        url: "https://github.com/devbox-zero-ops/x402-data-worker",
+      },
+      license: {
+        name: "MIT",
+        url: "https://opensource.org/licenses/MIT",
+      },
     },
     servers: [{ url: origin }],
+    components: {
+      securitySchemes: {
+        x402Payment: {
+          type: "apiKey",
+          in: "header",
+          name: "PAYMENT-SIGNATURE",
+          description: "Base64-encoded x402 v2 payment authorization payload (PayAI Facilitator; Base USDC or Solana USDC).",
+        },
+      },
+    },
     tags: [
       { name: "discovery", description: "Free health, directory, and x402 Bazaar manifests" },
       { name: "csv", description: "Messy CSV/TSV repair and normalization" },
+      { name: "json", description: "Messy JSON/JSONL repair, flattening, and schema profiling" },
       { name: "data-cleaning", description: "Deterministic tabular cleaning and schema inference" },
       { name: "scraping", description: "SSRF-safe public webpage retrieval" },
       { name: "markdown", description: "Clean LLM-ready Markdown generation" },
       { name: "tables", description: "Structured HTML table extraction" },
       { name: "html", description: "Deterministic HTML parsing" },
+      { name: "metadata", description: "Link unfurling, OpenGraph, Twitter Cards, and feeds" },
+      { name: "rss", description: "RSS 2.0, Atom 1.0, and JSON Feed normalization" },
+      { name: "crypto", description: "Multi-venue primary spot price consensus and divergence checks" },
       { name: "extract", description: "Structured entity, metadata, and JSON-LD extraction" },
     ],
     paths: {
@@ -100,6 +128,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           operationId: "getDirectory",
           summary: "API directory and pricing overview",
           tags: ["discovery"],
+          security: [],
           responses: {
             "200": { description: "JSON or HTML API directory" },
           },
@@ -110,6 +139,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           operationId: "getHealth",
           summary: "Health and live PayAI Facilitator connectivity check",
           tags: ["discovery"],
+          security: [],
           responses: {
             "200": { description: "Service and facilitator connectivity status" },
           },
@@ -120,6 +150,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           operationId: "getWellKnownX402",
           summary: "Machine-readable x402 Bazaar discovery manifest",
           tags: ["discovery"],
+          security: [],
           responses: {
             "200": { description: "x402 discovery manifest" },
           },
@@ -131,6 +162,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: csvRoute.summary,
           description: csvRoute.description,
           tags: csvRoute.tags,
+          security: [{ x402Payment: [] }],
           "x-payment-info": paymentExtension(csvRoute),
           requestBody: {
             required: true,
@@ -189,6 +221,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: pageRoute.summary,
           description: pageRoute.description,
           tags: pageRoute.tags,
+          security: [{ x402Payment: [] }],
           "x-payment-info": paymentExtension(pageRoute),
           parameters: [
             {
@@ -238,6 +271,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: mdRoute.summary,
           description: mdRoute.description,
           tags: mdRoute.tags,
+          security: [{ x402Payment: [] }],
           "x-payment-info": paymentExtension(mdRoute),
           requestBody: {
             required: true,
@@ -294,6 +328,160 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
             },
             "402": { description: "Payment Required (x402 v2 PAYMENT-REQUIRED header and JSON body)" },
             "400": { description: "Invalid HTML/JSON input or SSRF-blocked URL (not settled)" },
+          },
+        },
+      },
+      "/api/v1/url-meta": {
+        get: {
+          operationId: "extractUrlMeta",
+          summary: metaRoute.summary,
+          description: metaRoute.description,
+          tags: metaRoute.tags,
+          security: [{ x402Payment: [] }],
+          "x-payment-info": paymentExtension(metaRoute),
+          parameters: [
+            {
+              name: "url",
+              in: "query",
+              required: true,
+              description: "Public http:// or https:// URL to unfurl",
+              schema: { type: "string", format: "uri" },
+              example: "https://example.com",
+            },
+          ],
+          responses: {
+            "200": {
+              description: "Structured URL metadata, OpenGraph, Twitter Cards, favicon, feeds, and JSON-LD",
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                  example: metaRoute.bazaar.info.output.example,
+                },
+              },
+            },
+            "402": { description: "Payment Required (x402 v2 PAYMENT-REQUIRED header and JSON body)" },
+            "400": { description: "Missing URL or SSRF-blocked target (not settled)" },
+          },
+        },
+      },
+      "/api/v1/json-normalize": {
+        post: {
+          operationId: "normalizeJson",
+          summary: jsonRoute.summary,
+          description: jsonRoute.description,
+          tags: jsonRoute.tags,
+          security: [{ x402Payment: [] }],
+          "x-payment-info": paymentExtension(jsonRoute),
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    raw: { type: "string", description: "Raw messy JSON, JSONL/NDJSON, or fenced JSON string" },
+                    data: { description: "Optional JSON object or array" },
+                    flatten: { type: "boolean", default: true },
+                    dedupe: { type: "boolean", default: true },
+                    trim: { type: "boolean", default: true },
+                    coerce_numbers: { type: "boolean", default: true },
+                    separator: { type: "string", default: "." },
+                  },
+                },
+                example: jsonRoute.bazaar.info.input.body,
+              },
+              "text/plain": {
+                schema: { type: "string" },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Normalized rectangular records, inferred schema, flattened CSV, and repair statistics",
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                  example: jsonRoute.bazaar.info.output.example,
+                },
+              },
+            },
+            "402": { description: "Payment Required (x402 v2 PAYMENT-REQUIRED header and JSON body)" },
+            "400": { description: "Unparseable input (not settled)" },
+          },
+        },
+      },
+      "/api/v1/rss-json": {
+        get: {
+          operationId: "parseRssFeed",
+          summary: rssRoute.summary,
+          description: rssRoute.description,
+          tags: rssRoute.tags,
+          security: [{ x402Payment: [] }],
+          "x-payment-info": paymentExtension(rssRoute),
+          parameters: [
+            {
+              name: "url",
+              in: "query",
+              required: true,
+              description: "Public RSS 2.0, Atom 1.0, or JSON Feed URL",
+              schema: { type: "string", format: "uri" },
+              example: "https://hnrss.org/frontpage",
+            },
+            {
+              name: "limit",
+              in: "query",
+              required: false,
+              description: "Maximum number of feed items (1-100, default 25)",
+              schema: { type: "integer", minimum: 1, maximum: 100, default: 25 },
+              example: 10,
+            },
+          ],
+          responses: {
+            "200": {
+              description: "Normalized JSON feed metadata and items",
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                  example: rssRoute.bazaar.info.output.example,
+                },
+              },
+            },
+            "402": { description: "Payment Required (x402 v2 PAYMENT-REQUIRED header and JSON body)" },
+            "400": { description: "Missing URL, SSRF-blocked target, or unrecognized feed format (not settled)" },
+          },
+        },
+      },
+      "/api/v1/crypto-primary": {
+        get: {
+          operationId: "getCryptoPrimary",
+          summary: cryptoRoute.summary,
+          description: cryptoRoute.description,
+          tags: cryptoRoute.tags,
+          security: [{ x402Payment: [] }],
+          "x-payment-info": paymentExtension(cryptoRoute),
+          parameters: [
+            {
+              name: "symbol",
+              in: "query",
+              required: true,
+              description: "Base crypto ticker symbol (e.g. BTC, ETH, SOL, LINK, ARB, OP, DOGE)",
+              schema: { type: "string" },
+              example: "BTC",
+            },
+          ],
+          responses: {
+            "200": {
+              description: "Multi-venue spot price consensus and per-venue market metrics",
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                  example: cryptoRoute.bazaar.info.output.example,
+                },
+              },
+            },
+            "402": { description: "Payment Required (x402 v2 PAYMENT-REQUIRED header and JSON body)" },
+            "400": { description: "Missing or invalid symbol (not settled)" },
+            "404": { description: "Symbol not listed on queried primary venues (not settled)" },
           },
         },
       },
@@ -405,6 +593,8 @@ function renderDirectoryHtml(origin, config, solanaFeePayer) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="shortcut icon" href="/favicon.ico" />
   <title>${config.serviceName}</title>
   <style>
     :root { color-scheme: dark; --bg: #0b1020; --card: #121a30; --border: #233055; --text: #e6ecff; --muted: #9aa7cc; --accent: #5eead4; --blue: #60a5fa; }
@@ -536,6 +726,10 @@ export async function handleDirectory(request, config, fetchImpl = fetch) {
       probe_402_curl: `curl -i -X POST "${origin}/api/v1/csv-clean" -H "Content-Type: application/json" -d '{"csv":"Name,Amount\\nAlice,\\"$1,234.50\\""}'`,
       page_tables_curl: `curl -i "${origin}/api/v1/page-tables?url=https://example.com"`,
       html_to_markdown_curl: `curl -i -X POST "${origin}/api/v1/html-to-markdown" -H "Content-Type: application/json" -d '{"html":"<h1>Hello</h1><p>Email hi@example.com for $9.99</p>"}'`,
+      url_meta_curl: `curl -i "${origin}/api/v1/url-meta?url=https://example.com"`,
+      json_normalize_curl: `curl -i -X POST "${origin}/api/v1/json-normalize" -H "Content-Type: application/json" -d '{"raw":"[{\\"a\\":{\\"b\\":1}},{\\"a\\":{\\"b\\":1}}]"}'`,
+      rss_json_curl: `curl -i "${origin}/api/v1/rss-json?url=https://hnrss.org/frontpage&limit=5"`,
+      crypto_primary_curl: `curl -i "${origin}/api/v1/crypto-primary?symbol=BTC"`,
     },
   };
 
