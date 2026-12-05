@@ -640,6 +640,27 @@ export function htmlToMarkdown(rawHtml, options = {}) {
   return md.replace(/\n{3,}/g, "\n\n").trim();
 }
 
+export function extractPromptScanText(html) {
+  const withoutNoise = stripPairedTags(String(html || ""), [
+    "head",
+    "script",
+    "style",
+    "noscript",
+    "template",
+    "svg",
+  ]);
+  const stripped = withoutNoise
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(
+      /<(?!\/?(?:tool_response|tool_call|function_call|function_response|system_prompt|system_instruction)\b)[a-zA-Z/!][^>]*>/g,
+      " "
+    );
+  return decodeHtmlEntities(stripped)
+    .replace(/\u00A0/g, " ")
+    .replace(/[ \t\r\n]+/g, " ")
+    .trim();
+}
+
 export function extractDocument(html, options = {}) {
   const { baseUrl = null, includeLinks = true, includeTables = true } = options;
   const meta = extractMetadata(html, baseUrl);

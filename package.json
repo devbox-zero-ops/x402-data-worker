@@ -1,7 +1,7 @@
 {
   "name": "x402-data-worker",
-  "version": "1.1.0",
-  "description": "Zero-KYC x402 paid data cleaning and web extraction API for Cloudflare Workers, Vercel, and Node.js backed by PayAI Facilitator (Base USDC + Solana USDC).",
+  "version": "1.2.0",
+  "description": "Zero-KYC x402 paid data cleaning, web/SEO/security auditing, prompt-injection scanning, crypto OHLCV/orderbook, and DeFi yield API for Cloudflare Workers, Vercel, and Node.js backed by PayAI Facilitator (Base USDC + Solana USDC).",
   "type": "module",
   "main": "src/worker.mjs",
   "engines": {
@@ -25,7 +25,13 @@
     "csv",
     "markdown",
     "tables",
-    "scraping"
+    "scraping",
+    "crypto",
+    "ohlcv",
+    "orderbook",
+    "defi",
+    "prompt-guard",
+    "site-audit"
   ],
   "license": "MIT",
   "devDependencies": {

@@ -19,7 +19,7 @@ async function fetchJsonTimed(url, fetchImpl, timeoutMs) {
       method: "GET",
       headers: {
         accept: "application/json",
-        "user-agent": "x402-data-worker/1.1 (+https://x402-data-worker.onrender.com)",
+        "user-agent": "x402-data-worker/1.2 (+https://x402-data-worker.onrender.com)",
       },
       signal: controller.signal,
     });

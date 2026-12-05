@@ -1,6 +1,6 @@
 # x402 Data & Web Extraction API (`x402-data-worker`)
 
-Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API (`v1.1.0`) for deterministic CSV/JSON cleaning, SSRF-safe HTML table & metadata extraction, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, and multi-venue crypto spot consensus. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
+Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API (`v1.2.0`, 12 paid USDC routes) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, and DeFiLlama yield rankings. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
 
 Live Production Origin: **`https://x402-data-worker.onrender.com`** · Indexed on **`x402scan.com`** & **`402directory.com`**.
 
@@ -21,19 +21,24 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 | `GET` | `/` | JSON & HTML API directory, pricing table, wallet info, and client snippets |
 | `GET` | `/health` | Live service health + PayAI Facilitator `/supported` connectivity check |
 | `GET` | `/.well-known/x402` | Standard machine-readable x402 Bazaar / `x402scan.com` discovery manifest |
-| `GET` | `/favicon.ico` | Brand SVG icon (`image/svg+xml`, also `/icon.svg`) |
-| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `x-payment-info` metadata, contact info, and JSON schemas |
+| `GET` | `/favicon.ico` | Binary 16x16 32-bit RGBA ICO (`image/x-icon`; vector SVG remains at `/icon.svg`) |
+| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `x-payment-info` metadata, contact info, and JSON schemas (15/15 routes) |
 
 ### Paid Pay-Per-Call (`HTTP 402` when unpaid)
 | Method | Path | Price | Atomic USDC | Capabilities |
 | --- | --- | --- | --- | --- |
 | `POST` | `/api/v1/csv-clean` | `$0.01` | `10000` | Strips BOM, detects delimiter, repairs broken quotes, trims whitespace, normalizes dates (`YYYY-MM-DD`) & currency (`$1,234.50 -> 1234.5`), deduplicates rows, infers column schema |
-| `GET` | `/api/v1/page-tables?url=...` | `$0.01` | `10000` | SSRF-safe public URL fetch, boilerplate-stripped LLM Markdown, all HTML `<table>` elements (with `colspan`/`rowspan`) as row objects, headings, canonical URL, meta description, JSON-LD, outbound links |
-| `POST` | `/api/v1/html-to-markdown` | `$0.005` | `5000` | Deterministic HTML (or public URL) to structured Markdown + extracted emails, prices, dates, JSON-LD, headings, links, and tables |
+| `GET` | `/api/v1/page-tables?url=...` | `$0.01` | `10000` | SSRF-safe public URL fetch, boilerplate-stripped LLM Markdown, all HTML `<table>` elements (with `colspan`/`rowspan`) as row objects, headings, canonical URL, meta description, JSON-LD, outbound links, and `prompt_injection_check` |
+| `POST` | `/api/v1/html-to-markdown` | `$0.005` | `5000` | Deterministic HTML (or public URL) to structured Markdown + extracted emails, prices, dates, JSON-LD, headings, links, tables, and `prompt_injection_check` |
 | `GET` | `/api/v1/url-meta?url=...` | `$0.003` | `3000` | Fast SSRF-safe URL unfurler: title, description, canonical, favicon, OpenGraph (`og:*`), Twitter Cards, RSS/Atom feed discovery, JSON-LD, and headings preview |
 | `POST` | `/api/v1/json-normalize` | `$0.005` | `5000` | Repairs Markdown-fenced JSON, comments, trailing commas, and JSONL/NDJSON; flattens nested objects, coerces numbers/USD, deduplicates rows, infers schema, and emits CSV |
 | `GET` | `/api/v1/rss-json?url=...&limit=25` | `$0.003` | `3000` | SSRF-safe RSS 2.0, Atom 1.0, and JSON Feed parser with CDATA unwrap, ISO-8601 date normalization, and clean plain-text summaries |
 | `GET` | `/api/v1/crypto-primary?symbol=BTC` | `$0.002` | `2000` | Parallel multi-venue spot price consensus across Coinbase Exchange, Kraken, and Binance Vision with median/mean USD, cross-venue spread (bps), bid/ask spread, and 24h volume |
+| `GET` | `/api/v1/crypto-ohlcv?symbol=BTC&interval=1h&limit=24` | `$0.002` | `2000` | Keyless OHLCV klines from Binance Vision (Coinbase Exchange fallback) plus deterministic `sma_7`, `sma_20`, `rsi_14`, `atr_14`, period return %, realized volatility %, high/low range, and trend |
+| `GET` | `/api/v1/crypto-orderbook?symbol=BTC&depth=20&order_usd=10000` | `$0.002` | `2000` | Keyless L2 order book from Binance Vision (Coinbase Exchange fallback) with spread (bps), USD depth, imbalance ratio, and exact buy/sell market-order slippage simulation |
+| `GET` | `/api/v1/defi-yields?chain=Base&symbol=USDC&stablecoin_only=true&limit=20` | `$0.003` | `3000` | 60s-cached DeFiLlama yield pool rankings filtered by chain, symbol, stablecoin flag, and minimum TVL, sorted by APY descending |
+| `POST` | `/api/v1/prompt-guard` | `$0.002` | `2000` | Deterministic prompt-injection, role/delimiter hijack, invisible Unicode (`\u200B`/`U+E0000`), covert exfiltration, and leaked secret scanner with risk score and `sanitized_text` |
+| `GET` | `/api/v1/site-audit?url=...` | `$0.005` | `5000` | SSRF-safe website SEO score (0-100), HTTP security headers score (HSTS, CSP, XFO, XCTO, Referrer-Policy), 15-tech stack fingerprinter, and built-in `prompt_injection_check` |
 
 ## Protocol Details (Verified Live Against `facilitator.payai.network`)
 
@@ -69,5 +74,5 @@ PORT=8787 npm start
 ## Registering on x402scan / PayAI Bazaar
 
 1. Deploy the worker to your public HTTPS domain (e.g., `https://x402-data-worker.<subdomain>.workers.dev`).
-2. Verify `GET /health` shows `"status": "ok"` and `GET /.well-known/x402` lists all 3 paid resource URLs.
+2. Verify `GET /health` shows `"status": "ok"` and `GET /.well-known/x402` lists all 12 paid resource URLs.
 3. Submit your base origin or each paid endpoint URL on `https://www.x402scan.com` (and/or complete a single real `$0.005–$0.01` test payment through PayAI Facilitator so PayAI Bazaar automatically indexes the `extensions.bazaar` metadata!).

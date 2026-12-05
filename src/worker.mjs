@@ -1,6 +1,9 @@
 import { findPaidRoute, findPaidRouteByPath, resolveConfig } from "./config.mjs";
+import { fetchCryptoOhlcv } from "./crypto-ohlcv.mjs";
+import { fetchCryptoOrderbook } from "./crypto-orderbook.mjs";
 import { fetchCryptoPrimary } from "./crypto-primary.mjs";
 import { cleanCsv } from "./csv-clean.mjs";
+import { fetchDefiYields } from "./defi-yields.mjs";
 import {
   buildOpenApiSpec,
   buildWellKnownX402,
@@ -8,14 +11,15 @@ import {
   handleDirectory,
   handleHealth,
 } from "./discovery.mjs";
-import { extractDocument } from "./html-extract.mjs";
+import { FAVICON_ICO_BYTES, FAVICON_SVG } from "./favicon.mjs";
+import { extractDocument, extractPromptScanText } from "./html-extract.mjs";
 import { normalizeJsonPayload } from "./json-normalize.mjs";
+import { scanPromptGuard, summarizePromptGuard } from "./prompt-guard.mjs";
 import { parseFeed } from "./rss-parse.mjs";
+import { auditSite } from "./site-audit.mjs";
 import { safeFetchHtml, SsrfBlockedError } from "./ssrf.mjs";
 import { extractUrlMeta } from "./url-meta.mjs";
 import { CORS_HEADERS, resolveSolanaFeePayer, withX402Payment } from "./x402.mjs";
-
-const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0b1020"/><rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="#5eead4" stroke-width="3"/><text x="32" y="40" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="22" font-weight="700" fill="#5eead4">402</text></svg>`;
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body, null, 2), {
@@ -149,6 +153,7 @@ async function handlePageTables(request, config, fetchImpl) {
     includeLinks: true,
     includeTables: true,
   });
+  const promptInjectionCheck = summarizePromptGuard(extractPromptScanText(fetched.html));
 
   return jsonResponse(
     {
@@ -164,6 +169,7 @@ async function handlePageTables(request, config, fetchImpl) {
       headings: doc.headings,
       links: doc.links,
       json_ld: doc.json_ld,
+      prompt_injection_check: promptInjectionCheck,
       stats: {
         bytes_fetched: fetched.bytes,
         redirects: fetched.redirects,
@@ -263,6 +269,7 @@ async function handleHtmlToMarkdown(request, config, fetchImpl) {
     includeLinks,
     includeTables,
   });
+  const promptInjectionCheck = summarizePromptGuard(extractPromptScanText(html));
 
   return jsonResponse(
     {
@@ -276,6 +283,7 @@ async function handleHtmlToMarkdown(request, config, fetchImpl) {
       entities: doc.entities,
       json_ld: doc.json_ld,
       links: doc.links,
+      prompt_injection_check: promptInjectionCheck,
       stats: {
         ...doc.stats,
         elapsed_ms: Date.now() - started,
@@ -457,6 +465,202 @@ async function handleCryptoPrimary(request, config, fetchImpl) {
   }
 }
 
+async function handleCryptoOhlcv(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const symbol = urlObj.searchParams.get("symbol");
+  const intervalParam = urlObj.searchParams.get("interval");
+  const limitParam = urlObj.searchParams.get("limit");
+
+  if (!symbol || !symbol.trim()) {
+    return jsonResponse(
+      { error: "Missing required 'symbol' query parameter (e.g. ?symbol=BTC&interval=1h&limit=24).", code: "missing_symbol" },
+      400
+    );
+  }
+
+  try {
+    const result = await fetchCryptoOhlcv(symbol, {
+      interval: intervalParam !== null && intervalParam !== "" ? intervalParam : "1h",
+      limit: limitParam !== null && limitParam !== "" ? limitParam : 24,
+      fetchImpl,
+      timeoutMs: Math.min(config.fetchTimeoutMs, 6500),
+    });
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to fetch crypto OHLCV klines.",
+        code: err?.code || "crypto_ohlcv_failed",
+        ...(err?.venue_errors ? { venue_errors: err.venue_errors } : {}),
+      },
+      err?.status || 502
+    );
+  }
+}
+
+async function handleCryptoOrderbook(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const symbol = urlObj.searchParams.get("symbol");
+  const depthParam = urlObj.searchParams.get("depth");
+  const orderUsdParam = urlObj.searchParams.get("order_usd");
+
+  if (!symbol || !symbol.trim()) {
+    return jsonResponse(
+      { error: "Missing required 'symbol' query parameter (e.g. ?symbol=BTC&depth=20&order_usd=10000).", code: "missing_symbol" },
+      400
+    );
+  }
+
+  try {
+    const result = await fetchCryptoOrderbook(symbol, {
+      depth: depthParam !== null && depthParam !== "" ? depthParam : 20,
+      orderUsd: orderUsdParam !== null && orderUsdParam !== "" ? orderUsdParam : 10000,
+      fetchImpl,
+      timeoutMs: Math.min(config.fetchTimeoutMs, 6500),
+    });
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to fetch crypto L2 order book.",
+        code: err?.code || "crypto_orderbook_failed",
+        ...(err?.venue_errors ? { venue_errors: err.venue_errors } : {}),
+      },
+      err?.status || 502
+    );
+  }
+}
+
+async function handleDefiYields(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const chain = urlObj.searchParams.get("chain");
+  const symbol = urlObj.searchParams.get("symbol");
+  const stablecoinOnly = urlObj.searchParams.get("stablecoin_only");
+  const minTvlParam = urlObj.searchParams.get("min_tvl");
+  const limitParam = urlObj.searchParams.get("limit");
+
+  try {
+    const result = await fetchDefiYields({
+      chain,
+      symbol,
+      stablecoinOnly,
+      minTvl: minTvlParam !== null && minTvlParam !== "" ? minTvlParam : 1000000,
+      limit: limitParam !== null && limitParam !== "" ? limitParam : 20,
+      fetchImpl,
+      timeoutMs: Math.max(config.fetchTimeoutMs, 15000),
+    });
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to fetch DeFi yield pools.",
+        code: err?.code || "defi_yields_failed",
+      },
+      err?.status || 502
+    );
+  }
+}
+
+async function handlePromptGuard(request, config) {
+  let rawBody;
+  try {
+    rawBody = await readTextBodyLimited(request, config.maxInputBytes);
+  } catch (err) {
+    return jsonResponse({ error: err.message, code: err.code || "invalid_body" }, err.status || 400);
+  }
+
+  const contentType = (request.headers.get("content-type") || "").toLowerCase();
+  let text = "";
+  let sanitize = true;
+
+  if (contentType.includes("application/json")) {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawBody || "{}");
+    } catch {
+      return jsonResponse({ error: "Invalid JSON body.", code: "invalid_json" }, 400);
+    }
+    if (typeof parsed?.text !== "string" || parsed.text.length === 0 || /^[ \t\r\n]+$/.test(parsed.text)) {
+      return jsonResponse(
+        { error: "JSON body must contain a non-empty 'text' string field.", code: "missing_text" },
+        400
+      );
+    }
+    if (parsed.sanitize !== undefined && typeof parsed.sanitize !== "boolean") {
+      return jsonResponse(
+        { error: "Optional 'sanitize' field must be a boolean.", code: "invalid_sanitize" },
+        400
+      );
+    }
+    text = parsed.text;
+    if (parsed.sanitize === false) sanitize = false;
+  } else {
+    if (rawBody.length === 0 || /^[ \t\r\n]+$/.test(rawBody)) {
+      return jsonResponse(
+        { error: "Request body is empty. Supply raw text/plain or JSON { text, sanitize?: true }.", code: "missing_text" },
+        400
+      );
+    }
+    const trimmed = rawBody.trim();
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (typeof parsed?.text === "string" && parsed.text.length > 0) {
+          text = parsed.text;
+          if (parsed.sanitize === false) sanitize = false;
+        } else {
+          text = rawBody;
+        }
+      } catch {
+        text = rawBody;
+      }
+    } else {
+      text = rawBody;
+    }
+  }
+
+  const result = scanPromptGuard(text, { sanitize });
+  return jsonResponse(result, 200, { "cache-control": "no-store" });
+}
+
+async function handleSiteAudit(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const targetUrl = urlObj.searchParams.get("url");
+
+  if (!targetUrl || !targetUrl.trim()) {
+    return jsonResponse(
+      { error: "Missing required 'url' query parameter.", code: "missing_url" },
+      400
+    );
+  }
+
+  let fetched;
+  try {
+    fetched = await safeFetchHtml(targetUrl, {
+      fetchImpl,
+      timeoutMs: config.fetchTimeoutMs,
+      maxBytes: config.maxFetchBytes,
+    });
+  } catch (err) {
+    const status = err instanceof SsrfBlockedError ? err.status : err?.status || 502;
+    return jsonResponse(
+      { error: err?.message || "Failed to fetch URL.", code: err?.code || "fetch_failed" },
+      status
+    );
+  }
+
+  const report = auditSite(fetched.html, {
+    url: targetUrl,
+    finalUrl: fetched.finalUrl,
+    status: fetched.status,
+    bytes: fetched.bytes,
+    redirects: fetched.redirects,
+    headers: fetched.headers,
+  });
+
+  return jsonResponse(report, 200, { "cache-control": "no-store" });
+}
+
 export function createWorker({ fetchImpl } = {}) {
   return {
     async fetch(request, env = {}, _ctx) {
@@ -477,7 +681,19 @@ export function createWorker({ fetchImpl } = {}) {
         return handleDirectory(request, config, activeFetch);
       }
 
-      if (method === "GET" && (pathname === "/favicon.ico" || pathname === "/icon.svg")) {
+      if (method === "GET" && pathname === "/favicon.ico") {
+        return new Response(FAVICON_ICO_BYTES, {
+          status: 200,
+          headers: {
+            ...CORS_HEADERS,
+            "content-type": "image/x-icon",
+            "content-length": String(FAVICON_ICO_BYTES.byteLength),
+            "cache-control": "public, max-age=86400",
+          },
+        });
+      }
+
+      if (method === "GET" && pathname === "/icon.svg") {
         return new Response(FAVICON_SVG, {
           status: 200,
           headers: {
@@ -538,6 +754,21 @@ export function createWorker({ fetchImpl } = {}) {
             if (paidRoute.id === "crypto-primary") {
               return handleCryptoPrimary(request, config, activeFetch);
             }
+            if (paidRoute.id === "crypto-ohlcv") {
+              return handleCryptoOhlcv(request, config, activeFetch);
+            }
+            if (paidRoute.id === "crypto-orderbook") {
+              return handleCryptoOrderbook(request, config, activeFetch);
+            }
+            if (paidRoute.id === "defi-yields") {
+              return handleDefiYields(request, config, activeFetch);
+            }
+            if (paidRoute.id === "prompt-guard") {
+              return handlePromptGuard(request, config);
+            }
+            if (paidRoute.id === "site-audit") {
+              return handleSiteAudit(request, config, activeFetch);
+            }
             return jsonResponse({ error: "Route handler missing." }, 500);
           },
         });
@@ -565,6 +796,7 @@ export function createWorker({ fetchImpl } = {}) {
             "GET /",
             "GET /health",
             "GET /favicon.ico",
+            "GET /icon.svg",
             "GET /.well-known/x402",
             "GET /openapi.json",
             "POST /api/v1/csv-clean",
@@ -574,6 +806,11 @@ export function createWorker({ fetchImpl } = {}) {
             "POST /api/v1/json-normalize",
             "GET /api/v1/rss-json?url=...&limit=25",
             "GET /api/v1/crypto-primary?symbol=BTC",
+            "GET /api/v1/crypto-ohlcv?symbol=BTC&interval=1h&limit=24",
+            "GET /api/v1/crypto-orderbook?symbol=BTC&depth=20&order_usd=10000",
+            "GET /api/v1/defi-yields?chain=Base&symbol=USDC&stablecoin_only=true&limit=20",
+            "POST /api/v1/prompt-guard",
+            "GET /api/v1/site-audit?url=...",
           ],
         },
         404

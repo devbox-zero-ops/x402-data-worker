@@ -304,7 +304,7 @@ export async function safeFetchHtml(rawUrl, options = {}) {
     timeoutMs = 10000,
     maxBytes = 2 * 1024 * 1024,
     maxRedirects = 5,
-    userAgent = "x402-data-worker/1.1 (+https://x402-data-worker.onrender.com)",
+    userAgent = "x402-data-worker/1.2 (+https://x402-data-worker.onrender.com)",
     accept = "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,application/feed+json,application/xml,text/xml,text/plain;q=0.9,*/*;q=0.1",
     allowFeeds = false,
   } = options;
@@ -388,11 +388,16 @@ export async function safeFetchHtml(rawUrl, options = {}) {
       }
 
       const { text, bytes } = await readResponseWithLimit(response, maxBytes);
+      const responseHeaders = {};
+      response.headers.forEach((value, key) => {
+        responseHeaders[key.toLowerCase()] = value;
+      });
       return {
         status: response.status,
         ok: response.ok,
         finalUrl: currentUrl.toString(),
         contentType: response.headers.get("content-type") || "text/html",
+        headers: responseHeaders,
         html: text,
         bytes,
         redirects,
