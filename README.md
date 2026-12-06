@@ -2,11 +2,11 @@
 
 [![mcptry](https://mcptry.com/badge/io.github.devbox-zero-ops/x402-data-worker)](https://mcptry.com/servers/io.github.devbox-zero-ops/x402-data-worker) *(mcptry Security A verified)*
 
-Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API + full **Streamable HTTP MCP Server** (`v1.6.0`, 20 paid USDC tools + 3 free MCP Resources + 3 workflow Prompts + free `GET /llms.txt`, `GET /robots.txt`, `GET /.well-known/mcp.json`, & `GET/POST/DELETE /mcp`, 27 OpenAPI paths) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, DeFiLlama yield rankings, multi-chain EVM & Solana wallet balances, multi-chain token safety (DexScreener + GoPlus/RugCheck), npm/PyPI OSV supply-chain package audits, live x402 endpoint compliance probing, YouTube transcripts, DNS/SPF/DMARC domain intel, and GitHub repo analytics. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
+Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API + full **Streamable HTTP & stdio-bridge MCP Server** + **Google A2A Agent Card** (`v1.7.0`, 20 paid USDC tools + 3 free MCP Resources + 3 workflow Prompts + free `GET/HEAD /.well-known/agent-card.json` / `/.well-known/agent.json`, `GET/HEAD /agents.txt`, `GET /llms.txt`, `GET/HEAD /robots.txt`, `GET /.well-known/mcp.json`, & `GET/POST/DELETE /mcp`, 29 OpenAPI paths) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, DeFiLlama yield rankings, multi-chain EVM & Solana wallet balances, multi-chain token safety (DexScreener + GoPlus/RugCheck), npm/PyPI OSV supply-chain package audits, live x402 endpoint compliance probing, YouTube transcripts, DNS/SPF/DMARC domain intel, and GitHub repo analytics. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
 
 Live Production Origin: **`https://x402-data-worker.onrender.com`** · Indexed on **`x402scan.com`** & **`402directory.com`**.
 
-Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js 20+** (`npm start`).
+Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, **Docker**, and **Node.js 20+** (`npm start` or `npx` stdio MCP bridge).
 
 ## Self-Custody Settlement Configuration
 
@@ -24,10 +24,12 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 | `GET` | `/health` | Live service health, PayAI Facilitator `/supported` check, and zero-PII per-instance traffic telemetry |
 | `GET` | `/.well-known/x402` | Standard machine-readable x402 Bazaar / `x402scan.com` discovery manifest |
 | `GET` | `/.well-known/mcp.json` | Standard machine-readable MCP server discovery manifest (`streamable-http`, x402 auth, 20 tools) |
-| `GET` | `/favicon.ico` | Binary 16x16 32-bit RGBA ICO (`image/x-icon`; vector SVG remains at `/icon.svg`) |
-| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `info["x-guidance"]`, `x-agentcash-guidance`, `@agentcash/discovery` v1 `x-payment-info` (`price.mode: "fixed"`, `protocols: [{ x402: {} }]`), `security: []` (zero API keys), and JSON schemas (27/27 paths) |
+| `GET / HEAD` | `/.well-known/agent-card.json` | Google A2A Agent Card (`protocolVersion: "0.3.0"`, also served at `/.well-known/agent.json`) with capabilities, MCP/OpenAPI/x402 interfaces, and all 20 x402 paid skills |
+| `GET / HEAD` | `/agents.txt` | Concise plain-text autonomous agent crawler index linking OpenAPI, MCP, A2A Agent Card, x402 manifest, `/llms.txt`, `/health`, and payment summary |
+| `GET / HEAD` | `/favicon.ico` | Binary 16x16 32-bit RGBA ICO (`image/x-icon`; vector SVG remains at `/icon.svg`) |
+| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `info["x-guidance"]`, `x-agentcash-guidance`, `@agentcash/discovery` v1 `x-payment-info` (`price.mode: "fixed"`, `protocols: [{ x402: {} }]`), `security: []` (zero API keys), and JSON schemas (29/29 paths) |
 | `GET` | `/llms.txt` | Standard `llmstxt.org` concise plain-text AI-agent catalog with pricing, schemas, and `curl` examples |
-| `GET` | `/robots.txt` | Crawler policy allowing all bots (`User-agent: * / Allow: /`) with machine-readable discovery links |
+| `GET / HEAD` | `/robots.txt` | Crawler policy allowing all bots (`User-agent: * / Allow: /`) with machine-readable discovery links |
 | `GET` | `/mcp` | Streamable HTTP MCP server info, 20 tools + 3 resources + 3 prompts summary, and `claude_desktop_config` snippet (returns `405` on SSE-only `Accept: text/event-stream`) |
 | `POST` | `/mcp` | Native Streamable HTTP MCP JSON-RPC 2.0 server (`initialize`, `ping`, `tools/list`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get` free; `tools/call` settles via x402 USDC) |
 | `DELETE` | `/mcp` | Stateless MCP Streamable HTTP session termination (`204 No Content`) |
@@ -73,6 +75,37 @@ Add to Claude Desktop, Cursor, Antigravity, or Codex (`mcpServers`):
 }
 ```
 
+### Stdio MCP Bridge (Zero-Dependency `npx` / Local CLI)
+
+For stdio-only MCP clients (Claude Desktop, Windsurf, Cline, older Cursor, or Glama container inspection), run the built-in zero-dependency bridge (`bin/mcp-bridge.mjs`), which forwards newline-delimited JSON-RPC 2.0 over `stdin`/`stdout` to the remote Streamable HTTP `/mcp` server:
+
+```json
+{
+  "mcpServers": {
+    "x402-data-worker": {
+      "command": "npx",
+      "args": ["-y", "github:devbox-zero-ops/x402-data-worker"]
+    }
+  }
+}
+```
+
+Or run locally with custom endpoint / optional pre-signed payment header:
+
+```bash
+node bin/mcp-bridge.mjs --endpoint https://x402-data-worker.onrender.com/mcp
+# Env vars: X402_MCP_URL, X402_PAYMENT_HEADER (forwarded as PAYMENT-SIGNATURE), X402_MCP_TIMEOUT_MS
+```
+
+### Google A2A Agent Card & `/agents.txt`
+
+Autonomous A2A agents and agent crawlers can discover capabilities, interfaces (`/mcp`, `/openapi.json`, `/.well-known/x402`), and all 20 paid skills with x402 pricing metadata via:
+
+```bash
+curl -s "https://x402-data-worker.onrender.com/.well-known/agent-card.json"
+curl -s "https://x402-data-worker.onrender.com/agents.txt"
+```
+
 Inspect all 20 tools for free via `curl`:
 
 ```bash
@@ -110,6 +143,14 @@ npx vercel --prod
 ### Node.js Local / VPS Server
 ```bash
 PORT=8787 npm start
+```
+
+### Docker
+```bash
+docker build -t x402-data-worker .
+docker run -p 8787:8787 x402-data-worker
+# Or run the stdio MCP bridge inside the container:
+docker run -i --rm x402-data-worker node bin/mcp-bridge.mjs
 ```
 
 ## Registering on x402scan / PayAI Bazaar

@@ -8,6 +8,8 @@ import {
   buildOpenApiSpec,
   buildWellKnownX402,
   getOrigin,
+  handleAgentCard,
+  handleAgentsTxt,
   handleDirectory,
   handleHealth,
   handleLlmsTxt,
@@ -991,6 +993,19 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
       return handleWellKnownMcp(request, config);
     }
 
+    if (
+      (method === "GET" || method === "HEAD") &&
+      (pathname === "/.well-known/agent-card.json" || pathname === "/.well-known/agent.json")
+    ) {
+      const res = handleAgentCard(request, config);
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+    }
+
+    if ((method === "GET" || method === "HEAD") && pathname === "/agents.txt") {
+      const res = handleAgentsTxt(request, config);
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+    }
+
     if (method === "GET" && pathname === "/openapi.json") {
       const feePayer = await resolveSolanaFeePayer(config, activeFetch);
       return jsonResponse(buildOpenApiSpec(origin, config, feePayer), 200, {
@@ -1095,8 +1110,11 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
           "GET /icon.svg",
           "GET /.well-known/x402",
           "GET /.well-known/mcp.json",
+          "GET /.well-known/agent-card.json",
+          "GET /.well-known/agent.json",
           "GET /openapi.json",
           "GET /llms.txt",
+          "GET /agents.txt",
           "GET /robots.txt",
           "GET /mcp",
           "POST /mcp",

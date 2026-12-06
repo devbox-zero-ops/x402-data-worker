@@ -1,0 +1,13 @@
+.git
+.gitignore
+.wrangler
+node_modules
+tests
+api
+vercel.json
+wrangler.toml
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db

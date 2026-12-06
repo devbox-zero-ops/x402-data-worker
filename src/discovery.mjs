@@ -44,9 +44,11 @@ export function buildWellKnownX402(origin, config, solanaFeePayer) {
       description: config.serviceDescription,
       openapi: `${origin}/openapi.json`,
       llms_txt: `${origin}/llms.txt`,
+      agents_txt: `${origin}/agents.txt`,
       robots_txt: `${origin}/robots.txt`,
       mcp: `${origin}/mcp`,
       well_known_mcp: `${origin}/.well-known/mcp.json`,
+      agent_card: `${origin}/.well-known/agent-card.json`,
       health: `${origin}/health`,
       directory: `${origin}/`,
     },
@@ -202,6 +204,42 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
               content: {
                 "application/json": {
                   schema: { type: "object" },
+                },
+              },
+            },
+          },
+        },
+      },
+      "/.well-known/agent-card.json": {
+        get: {
+          operationId: "getAgentCard",
+          summary: "Google A2A Agent Card (v0.3.0) advertising capabilities, interfaces, and all 20 x402 paid skills",
+          tags: ["discovery"],
+          security: [],
+          responses: {
+            "200": {
+              description: "Standard A2A Agent Card JSON (also served at /.well-known/agent.json)",
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                },
+              },
+            },
+          },
+        },
+      },
+      "/agents.txt": {
+        get: {
+          operationId: "getAgentsTxt",
+          summary: "Plain-text autonomous agent crawler index linking OpenAPI, MCP, A2A Agent Card, x402 manifest, and payment summary",
+          tags: ["discovery"],
+          security: [],
+          responses: {
+            "200": {
+              description: "Concise plain-text autonomous agent discovery index",
+              content: {
+                "text/plain": {
+                  schema: { type: "string" },
                 },
               },
             },
@@ -1407,8 +1445,10 @@ function renderDirectoryHtml(origin, config, solanaFeePayer) {
     <div class="links">
       <a href="/.well-known/x402">/.well-known/x402</a>
       <a href="/.well-known/mcp.json">/.well-known/mcp.json</a>
+      <a href="/.well-known/agent-card.json">/.well-known/agent-card.json</a>
       <a href="/openapi.json">/openapi.json</a>
       <a href="/llms.txt">/llms.txt</a>
+      <a href="/agents.txt">/agents.txt</a>
       <a href="/robots.txt">/robots.txt</a>
       <a href="/mcp">/mcp</a>
       <a href="/health">/health</a>
@@ -1482,8 +1522,10 @@ export async function handleDirectory(request, config, fetchImpl = fetch) {
     discovery: {
       well_known: `${origin}/.well-known/x402`,
       well_known_mcp: `${origin}/.well-known/mcp.json`,
+      agent_card: `${origin}/.well-known/agent-card.json`,
       openapi: `${origin}/openapi.json`,
       llms_txt: `${origin}/llms.txt`,
+      agents_txt: `${origin}/agents.txt`,
       robots_txt: `${origin}/robots.txt`,
       mcp: `${origin}/mcp`,
       health: `${origin}/health`,
@@ -1615,9 +1657,11 @@ export function buildLlmsTxt(origin, config, solanaFeePayer) {
     "## Free Discovery & Machine-Readable Specs",
     "",
     `- [API Directory (HTML & JSON)](${origin}/): Human & machine catalog (\`${origin}/?format=json\`)`,
-    `- [OpenAPI 3.1.0 Spec](${origin}/openapi.json): Full schema for all ${PAID_ROUTES.length + 7} routes with \`info["x-guidance"]\`, \`x-agentcash-guidance\`, \`x-payment-info\`, and \`security: []\` (zero API keys)`,
+    `- [OpenAPI 3.1.0 Spec](${origin}/openapi.json): Full schema for all ${PAID_ROUTES.length + 9} routes with \`info["x-guidance"]\`, \`x-agentcash-guidance\`, \`x-payment-info\`, and \`security: []\` (zero API keys)`,
     `- [x402 Bazaar Manifest](${origin}/.well-known/x402): Standard x402 discovery manifest with per-route accepts & Bazaar schemas`,
     `- [MCP Discovery Manifest](${origin}/.well-known/mcp.json): Standard machine-readable MCP server discovery manifest advertising transport, x402 auth, and all ${PAID_ROUTES.length} tools`,
+    `- [A2A Agent Card](${origin}/.well-known/agent-card.json): Google A2A v0.3.0 Agent Card (alias \`${origin}/.well-known/agent.json\`) describing capabilities, interfaces, and all ${PAID_ROUTES.length} x402 paid skills`,
+    `- [Agents Crawler Index](${origin}/agents.txt): Concise plain-text index for autonomous agents linking OpenAPI, MCP, A2A, x402, and payment details`,
     `- [MCP Streamable HTTP Server](${origin}/mcp): Native JSON-RPC 2.0 MCP endpoint (\`POST /mcp\`, info at \`GET /mcp\`, stateless \`DELETE /mcp\`) exposing all ${PAID_ROUTES.length} paid tools plus 3 free MCP resources and 3 workflow prompts (free \`initialize\`, \`tools/list\`, \`resources/*\`, \`prompts/*\`; x402 USDC via \`params._meta["x402/payment"]\` or \`PAYMENT-SIGNATURE\` header)`,
     `- [Health Check](${origin}/health): Live service health, PayAI Facilitator connectivity check, and zero-PII traffic telemetry`,
     `- [Robots Policy](${origin}/robots.txt): Crawler policy allowing all bots and linking machine-readable discovery endpoints`,
@@ -1660,7 +1704,9 @@ export function buildRobotsTxt(origin) {
   return [
     "# x402 Data & Web Extraction API — AI Agent & Crawler Discovery",
     `# LLMs Catalog: ${origin}/llms.txt`,
+    `# Agents Index: ${origin}/agents.txt`,
     `# OpenAPI Spec: ${origin}/openapi.json`,
+    `# A2A Agent Card: ${origin}/.well-known/agent-card.json`,
     `# x402 Bazaar Manifest: ${origin}/.well-known/x402`,
     `# MCP Discovery Manifest: ${origin}/.well-known/mcp.json`,
     `# MCP Streamable HTTP Endpoint: ${origin}/mcp`,
@@ -1674,6 +1720,158 @@ export function buildRobotsTxt(origin) {
 export function handleRobotsTxt(request, config) {
   const origin = getOrigin(request, config);
   return new Response(buildRobotsTxt(origin), {
+    status: 200,
+    headers: {
+      ...CORS_HEADERS,
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "public, max-age=3600",
+    },
+  });
+}
+
+const A2A_SKILL_NAMES = Object.freeze({
+  "csv-clean": "CSV Clean",
+  "page-tables": "Page Tables & Markdown",
+  "html-to-markdown": "HTML to Markdown",
+  "url-meta": "URL Metadata Unfurl",
+  "json-normalize": "JSON Normalize",
+  "rss-json": "RSS & Atom to JSON",
+  "crypto-primary": "Crypto Spot Consensus",
+  "crypto-ohlcv": "Crypto OHLCV & Indicators",
+  "crypto-orderbook": "Crypto L2 Order Book",
+  "defi-yields": "DeFi Yield Rankings",
+  "prompt-guard": "Prompt Guard & Secret Scan",
+  "site-audit": "Site SEO & Security Audit",
+  "evm-wallet": "EVM Wallet Inspection",
+  "solana-wallet": "Solana Wallet Inspection",
+  "youtube-transcript": "YouTube Transcript",
+  "domain-intel": "Domain DNS & Email Intel",
+  "github-repo": "GitHub Repo Analytics",
+  "token-safety": "Token Safety Audit",
+  "package-audit": "npm & PyPI Package Audit",
+  "x402-probe": "x402 Endpoint Compliance Probe",
+});
+
+function formatA2ASkillName(routeId) {
+  if (A2A_SKILL_NAMES[routeId]) return A2A_SKILL_NAMES[routeId];
+  return String(routeId || "")
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+export function buildAgentCard(origin, config) {
+  return {
+    name: config.serviceName,
+    description: config.serviceDescription,
+    url: origin,
+    version: SERVICE_VERSION,
+    protocolVersion: "0.3.0",
+    provider: {
+      organization: "DevBox ZeroOps",
+      url: "https://github.com/devbox-zero-ops/x402-data-worker",
+    },
+    documentationUrl: `${origin}/llms.txt`,
+    iconUrl: `${origin}/icon.svg`,
+    capabilities: {
+      streaming: false,
+      pushNotifications: false,
+      stateTransitionHistory: false,
+    },
+    defaultInputModes: ["application/json", "text/plain"],
+    defaultOutputModes: ["application/json"],
+    interfaces: [
+      {
+        protocol: "mcp",
+        transport: "streamable-http",
+        url: `${origin}/mcp`,
+        manifest: `${origin}/.well-known/mcp.json`,
+      },
+      {
+        protocol: "openapi",
+        version: "3.1.0",
+        url: `${origin}/openapi.json`,
+      },
+      {
+        protocol: "x402",
+        version: 2,
+        url: `${origin}/.well-known/x402`,
+        facilitator: config.facilitatorUrl,
+      },
+    ],
+    skills: PAID_ROUTES.map((route) => ({
+      id: route.id,
+      name: formatA2ASkillName(route.id),
+      description: route.description,
+      tags: [...route.tags],
+      examples: [
+        `${route.method} ${origin}${route.path} — ${route.summary}`,
+        buildRouteCurlExample(origin, route),
+      ],
+      "x-payment": {
+        protocol: "x402",
+        x402Version: 2,
+        priceUsd: route.priceUsd,
+        amountAtomic: route.amountAtomic,
+        currency: "USDC",
+        networks: [config.baseNetworkV2, config.solanaNetworkV2],
+        facilitator: config.facilitatorUrl,
+        method: route.method,
+        endpoint: `${origin}${route.path}`,
+      },
+    })),
+  };
+}
+
+export function handleAgentCard(request, config) {
+  const origin = getOrigin(request, config);
+  return new Response(JSON.stringify(buildAgentCard(origin, config), null, 2), {
+    status: 200,
+    headers: {
+      ...CORS_HEADERS,
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "public, max-age=60",
+    },
+  });
+}
+
+export function buildAgentsTxt(origin, config) {
+  const endpointLines = PAID_ROUTES.map(
+    (route) => `- ${route.method} ${origin}${route.path} ($${route.priceUsd} USDC) — ${route.summary}`
+  );
+  return [
+    `# ${config.serviceName} — Autonomous Agent Discovery Index (v${SERVICE_VERSION})`,
+    "# Protocol: x402 v2 pay-per-call (zero API keys, zero KYC) + Native MCP Streamable HTTP + Google A2A v0.3.0",
+    "",
+    `Origin: ${origin}`,
+    `Version: ${SERVICE_VERSION}`,
+    `OpenAPI: ${origin}/openapi.json`,
+    `MCP-Endpoint: ${origin}/mcp`,
+    `MCP-Manifest: ${origin}/.well-known/mcp.json`,
+    `Agent-Card: ${origin}/.well-known/agent-card.json`,
+    `Agent-Card-Alias: ${origin}/.well-known/agent.json`,
+    `x402-Manifest: ${origin}/.well-known/x402`,
+    `LLMs-Txt: ${origin}/llms.txt`,
+    `Health: ${origin}/health`,
+    "",
+    "# Payment Summary (x402 v2)",
+    "Payment-Protocol: x402 v2 (v1 compatible)",
+    `Payment-Facilitator: ${config.facilitatorUrl}`,
+    "Payment-Currency: USDC ($0.002-$0.01 per call, settled only on HTTP 2xx)",
+    `Payment-Network-Base: ${config.baseNetworkV2} (asset ${config.baseUsdcAsset}, payTo ${config.basePayTo})`,
+    `Payment-Network-Solana: ${config.solanaNetworkV2} (asset ${config.solanaUsdcAsset}, payTo ${config.solanaPayTo})`,
+    "Auth-Required: none (free discovery; per-call x402 USDC payment on /api/v1/* and MCP tools/call)",
+    "",
+    `# Paid Endpoints (${PAID_ROUTES.length})`,
+    ...endpointLines,
+    "",
+  ].join("\n");
+}
+
+export function handleAgentsTxt(request, config) {
+  const origin = getOrigin(request, config);
+  return new Response(buildAgentsTxt(origin, config), {
     status: 200,
     headers: {
       ...CORS_HEADERS,

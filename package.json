@@ -1,9 +1,20 @@
 {
   "name": "x402-data-worker",
-  "version": "1.6.0",
-  "description": "Zero-KYC x402 paid data cleaning, web/SEO/security auditing, prompt-injection scanning, crypto OHLCV/orderbook, DeFi yields, EVM/Solana wallets, multi-chain token safety, npm/PyPI OSV package audits, x402 endpoint compliance probing, YouTube transcripts, DNS domain intel, GitHub repo analytics, and native Streamable HTTP MCP Server (/mcp + /.well-known/mcp.json) for Cloudflare Workers, Vercel, and Node.js backed by PayAI Facilitator (Base USDC + Solana USDC).",
+  "version": "1.7.0",
+  "description": "Zero-KYC x402 paid data cleaning, web/SEO/security auditing, prompt-injection scanning, crypto OHLCV/orderbook, DeFi yields, EVM/Solana wallets, multi-chain token safety, npm/PyPI OSV package audits, x402 endpoint compliance probing, YouTube transcripts, DNS domain intel, GitHub repo analytics, Google A2A Agent Card (/.well-known/agent-card.json + /agents.txt), and native Streamable HTTP + stdio bridge MCP Server (/mcp + /.well-known/mcp.json) for Cloudflare Workers, Vercel, Docker, and Node.js backed by PayAI Facilitator (Base USDC + Solana USDC).",
   "type": "module",
   "main": "src/worker.mjs",
+  "bin": {
+    "x402-data-worker-mcp": "./bin/mcp-bridge.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "glama.json",
+    "server.json",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=20.0.0"
   },
@@ -45,7 +56,11 @@
     "package-audit",
     "osv",
     "x402-probe",
-    "well-known-mcp"
+    "well-known-mcp",
+    "a2a",
+    "agent-card",
+    "agents-txt",
+    "mcp-bridge"
   ],
   "license": "MIT",
   "devDependencies": {

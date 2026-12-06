@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { createBridgeHandler, parseBridgeArgs, processLine } from "../bin/mcp-bridge.mjs";
 import { DEFAULT_CONFIG } from "../src/config.mjs";
 import { cleanCsv } from "../src/csv-clean.mjs";
 import { clearDefiYieldsCache } from "../src/defi-yields.mjs";
@@ -156,13 +160,15 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   const dirJsonRes = await worker.fetch(new Request(`${TEST_ORIGIN}/`, { headers: { accept: "application/json" } }), env);
   assert.equal(dirJsonRes.status, 200);
   const dirJson = await dirJsonRes.json();
-  assert.equal(dirJson.version, "1.6.0");
+  assert.equal(dirJson.version, "1.7.0");
   assert.equal(dirJson.x402Version, 2);
   assert.equal(dirJson.facilitator, "https://facilitator.payai.network");
   assert.equal(dirJson.discovery.llms_txt, `${TEST_ORIGIN}/llms.txt`);
+  assert.equal(dirJson.discovery.agents_txt, `${TEST_ORIGIN}/agents.txt`);
   assert.equal(dirJson.discovery.robots_txt, `${TEST_ORIGIN}/robots.txt`);
   assert.equal(dirJson.discovery.mcp, `${TEST_ORIGIN}/mcp`);
   assert.equal(dirJson.discovery.well_known_mcp, `${TEST_ORIGIN}/.well-known/mcp.json`);
+  assert.equal(dirJson.discovery.agent_card, `${TEST_ORIGIN}/.well-known/agent-card.json`);
   assert.equal(dirJson.wallets.base.payTo, "0xe4c8739bCC488bD98978CE976511735e0499d432");
   assert.equal(dirJson.wallets.solana.payTo, "89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG");
   assert.equal(dirJson.endpoints.length, 20);
@@ -206,10 +212,12 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   const wk = await wkRes.json();
   assert.equal(wk.version, 1);
   assert.equal(wk.x402Version, 2);
-  assert.equal(wk.service.version, "1.6.0");
+  assert.equal(wk.service.version, "1.7.0");
   assert.equal(wk.service.llms_txt, `${TEST_ORIGIN}/llms.txt`);
+  assert.equal(wk.service.agents_txt, `${TEST_ORIGIN}/agents.txt`);
   assert.equal(wk.service.mcp, `${TEST_ORIGIN}/mcp`);
   assert.equal(wk.service.well_known_mcp, `${TEST_ORIGIN}/.well-known/mcp.json`);
+  assert.equal(wk.service.agent_card, `${TEST_ORIGIN}/.well-known/agent-card.json`);
   assert.deepEqual(wk.resources, [
     `${TEST_ORIGIN}/api/v1/csv-clean`,
     `${TEST_ORIGIN}/api/v1/page-tables`,
@@ -268,12 +276,12 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
     assert.ok(allTags.has(requiredTag), `Missing required tag: ${requiredTag}`);
   }
 
-  // GET /openapi.json (27 of 27 resources: 7 free + 20 paid)
+  // GET /openapi.json (29 of 29 resources: 9 free + 20 paid)
   const oapiRes = await worker.fetch(new Request(`${TEST_ORIGIN}/openapi.json`), env);
   assert.equal(oapiRes.status, 200);
   const oapi = await oapiRes.json();
   assert.equal(oapi.openapi, "3.1.0");
-  assert.equal(oapi.info.version, "1.6.0");
+  assert.equal(oapi.info.version, "1.7.0");
   assert.equal(oapi.info.contact.email, "chenweiyi0827@gmail.com");
   assert.equal(typeof oapi.info["x-guidance"], "string");
   assert.match(oapi.info["x-guidance"], /eip155:8453/);
@@ -286,11 +294,13 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
     undefined,
     "OpenAPI must NOT declare an apiKey securityScheme so @agentcash/discovery derives auth='paid' instead of 'apiKey+paid'"
   );
-  assert.equal(Object.keys(oapi.paths).length, 27);
+  assert.equal(Object.keys(oapi.paths).length, 29);
   assert.deepEqual(oapi.paths["/"].get.security, []);
   assert.deepEqual(oapi.paths["/health"].get.security, []);
   assert.deepEqual(oapi.paths["/.well-known/x402"].get.security, []);
   assert.deepEqual(oapi.paths["/.well-known/mcp.json"].get.security, []);
+  assert.deepEqual(oapi.paths["/.well-known/agent-card.json"].get.security, []);
+  assert.deepEqual(oapi.paths["/agents.txt"].get.security, []);
   assert.deepEqual(oapi.paths["/llms.txt"].get.security, []);
   assert.deepEqual(oapi.paths["/robots.txt"].get.security, []);
   assert.deepEqual(oapi.paths["/mcp"].get.security, []);
@@ -334,7 +344,7 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   assert.equal(healthRes.status, 200);
   const health = await healthRes.json();
   assert.equal(health.status, "ok");
-  assert.equal(health.version, "1.6.0");
+  assert.equal(health.version, "1.7.0");
   assert.equal(health.facilitator.base_v2_supported, true);
   assert.equal(health.facilitator.solana_v2_supported, true);
   assert.ok(health.telemetry && typeof health.telemetry === "object");
@@ -1688,7 +1698,7 @@ test("Free GET /llms.txt serves concise llmstxt.org catalog with all 20 paid end
 
   const text = await res.text();
   assert.match(text, /^# x402 Data & Web Extraction API/);
-  assert.match(text, /Version: 1\.6\.0/);
+  assert.match(text, /Version: 1\.7\.0/);
   assert.match(text, /0xe4c8739bCC488bD98978CE976511735e0499d432/);
   assert.match(text, /89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG/);
   assert.match(text, /eip155:8453/);
@@ -2410,8 +2420,10 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
   assert.equal(info.tools_count, 20);
   assert.equal(info.resources_count, 3);
   assert.equal(info.prompts_count, 3);
-  assert.equal(info.version, "1.6.0");
+  assert.equal(info.version, "1.7.0");
   assert.equal(info.links.well_known_mcp, `${TEST_ORIGIN}/.well-known/mcp.json`);
+  assert.equal(info.links.agent_card, `${TEST_ORIGIN}/.well-known/agent-card.json`);
+  assert.equal(info.links.agents_txt, `${TEST_ORIGIN}/agents.txt`);
   assert.equal(info.claude_desktop_config?.mcpServers?.["x402-data-worker"]?.url, `${TEST_ORIGIN}/mcp`);
   assert.equal(info.claude_desktop_config?.mcpServers?.["x402-data-worker"]?.type, "http");
 
@@ -2444,7 +2456,7 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
     resources: { subscribe: false, listChanged: false },
     prompts: { listChanged: false },
   });
-  assert.deepEqual(initJson.result.serverInfo, { name: "x402-data-worker", version: "1.6.0" });
+  assert.deepEqual(initJson.result.serverInfo, { name: "x402-data-worker", version: "1.7.0" });
   assert.match(initJson.result.instructions, /Base USDC/i);
   assert.match(initJson.result.instructions, /Solana USDC/i);
   assert.match(initJson.result.instructions, /x402/i);
@@ -2805,7 +2817,7 @@ test("Free GET /.well-known/mcp.json manifest & zero-PII /health live traffic te
   assert.match(wkMcpRes.headers.get("content-type") || "", /application\/json/i);
   const wkMcp = await wkMcpRes.json();
   assert.equal(wkMcp.name, "io.github.devbox-zero-ops/x402-data-worker");
-  assert.equal(wkMcp.version, "1.6.0");
+  assert.equal(wkMcp.version, "1.7.0");
   assert.equal(wkMcp.endpoint, `${TEST_ORIGIN}/mcp`);
   assert.equal(wkMcp.transport, "streamable-http");
   assert.deepEqual(wkMcp.protocolVersions, ["2025-03-26", "2024-11-05"]);
@@ -3521,7 +3533,7 @@ test("MCP 2025-03-26 completeness: free resources/*, prompts/*, DELETE /mcp, SSE
   assert.equal(llmsContent.uri, "x402://service/llms.txt");
   assert.equal(llmsContent.mimeType, "text/plain");
   assert.match(llmsContent.text, /# x402 Data & Web Extraction API/);
-  assert.match(llmsContent.text, /Version: 1\.6\.0/);
+  assert.match(llmsContent.text, /Version: 1\.7\.0/);
 
   const readOapi = await mcpPost({
     jsonrpc: "2.0",
@@ -3533,7 +3545,7 @@ test("MCP 2025-03-26 completeness: free resources/*, prompts/*, DELETE /mcp, SSE
   assert.equal(oapiContent.mimeType, "application/json");
   const parsedOapi = JSON.parse(oapiContent.text);
   assert.equal(parsedOapi.openapi, "3.1.0");
-  assert.equal(Object.keys(parsedOapi.paths).length, 27);
+  assert.equal(Object.keys(parsedOapi.paths).length, 29);
 
   const readCat = await mcpPost({
     jsonrpc: "2.0",
@@ -3544,7 +3556,7 @@ test("MCP 2025-03-26 completeness: free resources/*, prompts/*, DELETE /mcp, SSE
   const catContent = (await readCat.json()).result.contents[0];
   assert.equal(catContent.mimeType, "application/json");
   const parsedCat = JSON.parse(catContent.text);
-  assert.equal(parsedCat.version, "1.6.0");
+  assert.equal(parsedCat.version, "1.7.0");
   assert.equal(parsedCat.tools_count, 20);
   assert.equal(parsedCat.tools.length, 20);
   assert.ok(parsedCat.tools.every((t) => t.name && t.method && t.path && t.price_usd && t.example));
@@ -3799,17 +3811,22 @@ test("Rich zero-PII telemetry tracks status_counts, mcp_methods, payment_events,
   assert.ok(capturedMeta.some((m) => m.mcp_method === "tools/call" && m.payment_stage === "settled_200"));
 });
 
-test("package.json has zero runtime dependencies and server.json matches v1.6.0 MCP Registry constraints", () => {
+test("package.json has zero runtime dependencies, bin/files wiring, Dockerfile, and server.json matches v1.7.0 MCP Registry constraints", () => {
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.version, "1.6.0");
+  assert.equal(pkg.version, "1.7.0");
   assert.equal(
     pkg.dependencies === undefined || Object.keys(pkg.dependencies).length === 0,
     true,
     "package.json must have zero runtime dependencies"
   );
+  assert.equal(pkg.bin?.["x402-data-worker-mcp"], "./bin/mcp-bridge.mjs");
+  assert.ok(Array.isArray(pkg.files));
+  for (const requiredEntry of ["bin/", "src/", "glama.json", "server.json", "README.md", "LICENSE"]) {
+    assert.ok(pkg.files.includes(requiredEntry), `package.json files missing '${requiredEntry}'`);
+  }
 
   const srv = JSON.parse(fs.readFileSync(new URL("../server.json", import.meta.url), "utf8"));
-  assert.equal(srv.version, "1.6.0");
+  assert.equal(srv.version, "1.7.0");
   assert.equal(typeof srv.description, "string");
   assert.ok(
     srv.description.length > 0 && srv.description.length <= 100,
@@ -3817,9 +3834,16 @@ test("package.json has zero runtime dependencies and server.json matches v1.6.0 
   );
   assert.equal(srv.remotes?.[0]?.type, "streamable-http");
   assert.equal(srv.remotes?.[0]?.url, "https://x402-data-worker.onrender.com/mcp");
+
+  const dockerfile = fs.readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
+  assert.match(dockerfile, /FROM node:22-alpine/);
+  assert.match(dockerfile, /EXPOSE 8787/);
+  assert.match(dockerfile, /CMD \["node", "src\/server\.mjs"\]/);
+  assert.equal(fs.existsSync(new URL("../.dockerignore", import.meta.url)), true);
+  assert.equal(fs.existsSync(new URL("../LICENSE", import.meta.url)), true);
 });
 
-test("HEAD requests on /favicon.ico, /icon.svg, /favicon.svg, /robots.txt, /health, and / return 200 with image/text headers and empty body", async () => {
+test("HEAD requests on /favicon.ico, /icon.svg, /favicon.svg, /robots.txt, /agents.txt, /.well-known/agent-card.json, /.well-known/agent.json, /health, and / return 200 with proper headers and empty body", async () => {
   const { fetchImpl } = makeMockFacilitatorFetch();
   const worker = createWorker({ fetchImpl });
   const env = createMockEnv();
@@ -3842,7 +3866,324 @@ test("HEAD requests on /favicon.ico, /icon.svg, /favicon.svg, /robots.txt, /heal
   assert.equal(robotsHead.status, 200);
   assert.equal((await robotsHead.arrayBuffer()).byteLength, 0);
 
+  const agentsHead = await worker.fetch(new Request(`${TEST_ORIGIN}/agents.txt`, { method: "HEAD" }), env);
+  assert.equal(agentsHead.status, 200);
+  assert.match(agentsHead.headers.get("content-type") || "", /text\/plain/i);
+  assert.equal((await agentsHead.arrayBuffer()).byteLength, 0);
+
+  const cardHead = await worker.fetch(new Request(`${TEST_ORIGIN}/.well-known/agent-card.json`, { method: "HEAD" }), env);
+  assert.equal(cardHead.status, 200);
+  assert.match(cardHead.headers.get("content-type") || "", /application\/json/i);
+  assert.equal((await cardHead.arrayBuffer()).byteLength, 0);
+
+  const cardAliasHead = await worker.fetch(new Request(`${TEST_ORIGIN}/.well-known/agent.json`, { method: "HEAD" }), env);
+  assert.equal(cardAliasHead.status, 200);
+  assert.match(cardAliasHead.headers.get("content-type") || "", /application\/json/i);
+  assert.equal((await cardAliasHead.arrayBuffer()).byteLength, 0);
+
   const healthHead = await worker.fetch(new Request(`${TEST_ORIGIN}/health`, { method: "HEAD" }), env);
   assert.equal(healthHead.status, 200);
   assert.equal((await healthHead.arrayBuffer()).byteLength, 0);
+});
+
+test("Google A2A Agent Card (/.well-known/agent-card.json & /.well-known/agent.json) and /agents.txt expose all 20 skills and discovery pointers", async () => {
+  const { fetchImpl, calls } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const cardRes = await worker.fetch(new Request(`${TEST_ORIGIN}/.well-known/agent-card.json`), env);
+  assert.equal(cardRes.status, 200);
+  assert.match(cardRes.headers.get("content-type") || "", /application\/json/i);
+  const card = await cardRes.json();
+
+  const aliasRes = await worker.fetch(new Request(`${TEST_ORIGIN}/.well-known/agent.json`), env);
+  assert.equal(aliasRes.status, 200);
+  const aliasCard = await aliasRes.json();
+  assert.deepEqual(aliasCard, card, "/.well-known/agent.json must match /.well-known/agent-card.json");
+
+  assert.equal(card.name, DEFAULT_CONFIG.serviceName);
+  assert.equal(card.description, DEFAULT_CONFIG.serviceDescription);
+  assert.equal(card.url, TEST_ORIGIN);
+  assert.equal(card.version, "1.7.0");
+  assert.equal(card.protocolVersion, "0.3.0");
+  assert.deepEqual(card.provider, {
+    organization: "DevBox ZeroOps",
+    url: "https://github.com/devbox-zero-ops/x402-data-worker",
+  });
+  assert.equal(card.documentationUrl, `${TEST_ORIGIN}/llms.txt`);
+  assert.equal(card.iconUrl, `${TEST_ORIGIN}/icon.svg`);
+  assert.deepEqual(card.capabilities, {
+    streaming: false,
+    pushNotifications: false,
+    stateTransitionHistory: false,
+  });
+  assert.deepEqual(card.defaultInputModes, ["application/json", "text/plain"]);
+  assert.deepEqual(card.defaultOutputModes, ["application/json"]);
+
+  assert.ok(Array.isArray(card.interfaces));
+  assert.ok(card.interfaces.some((i) => i.protocol === "mcp" && i.url === `${TEST_ORIGIN}/mcp`));
+  assert.ok(card.interfaces.some((i) => i.protocol === "openapi" && i.url === `${TEST_ORIGIN}/openapi.json`));
+  assert.ok(card.interfaces.some((i) => i.protocol === "x402" && i.url === `${TEST_ORIGIN}/.well-known/x402`));
+
+  assert.ok(Array.isArray(card.skills));
+  assert.equal(card.skills.length, 20);
+  for (const skill of card.skills) {
+    assert.equal(typeof skill.id, "string");
+    assert.ok(skill.name && skill.name.length > 0);
+    assert.ok(skill.description && skill.description.length > 0);
+    assert.ok(Array.isArray(skill.tags) && skill.tags.length > 0);
+    assert.ok(Array.isArray(skill.examples) && skill.examples.length >= 1);
+    const xPay = skill["x-payment"];
+    assert.ok(xPay, `Skill ${skill.id} missing x-payment`);
+    assert.ok(Number(xPay.priceUsd) > 0);
+    assert.equal(xPay.currency, "USDC");
+    assert.deepEqual(xPay.networks, [DEFAULT_CONFIG.baseNetworkV2, DEFAULT_CONFIG.solanaNetworkV2]);
+    assert.equal(xPay.facilitator, DEFAULT_CONFIG.facilitatorUrl);
+  }
+
+  // GET /agents.txt
+  const agentsRes = await worker.fetch(new Request(`${TEST_ORIGIN}/agents.txt`), env);
+  assert.equal(agentsRes.status, 200);
+  assert.match(agentsRes.headers.get("content-type") || "", /text\/plain/i);
+  const agentsTxt = await agentsRes.text();
+  for (const expectedLink of [
+    `${TEST_ORIGIN}/openapi.json`,
+    `${TEST_ORIGIN}/mcp`,
+    `${TEST_ORIGIN}/.well-known/mcp.json`,
+    `${TEST_ORIGIN}/.well-known/agent-card.json`,
+    `${TEST_ORIGIN}/.well-known/x402`,
+    `${TEST_ORIGIN}/llms.txt`,
+    `${TEST_ORIGIN}/health`,
+    DEFAULT_CONFIG.facilitatorUrl,
+    DEFAULT_CONFIG.baseNetworkV2,
+    DEFAULT_CONFIG.solanaNetworkV2,
+    "USDC",
+  ]) {
+    assert.ok(agentsTxt.includes(expectedLink), `/agents.txt missing '${expectedLink}'`);
+  }
+  assert.match(agentsTxt, /\/api\/v1\/csv-clean/);
+  assert.match(agentsTxt, /\/api\/v1\/x402-probe/);
+
+  assert.equal(calls.length, 0, "Agent Card and /agents.txt must make zero facilitator calls");
+});
+
+test("bin/mcp-bridge.mjs unit behavior: arg parsing, JSON-RPC errors, notification suppression, and payment header forwarding", async () => {
+  // parseBridgeArgs defaults & env/flag overrides
+  const defaults = parseBridgeArgs([], {});
+  assert.equal(defaults.endpoint, "https://x402-data-worker.onrender.com/mcp");
+  assert.equal(defaults.paymentHeader, "");
+
+  const fromEnv = parseBridgeArgs([], {
+    X402_MCP_URL: "http://127.0.0.1:9999/mcp",
+    X402_PAYMENT_HEADER: "  test-payment-token  ",
+  });
+  assert.equal(fromEnv.endpoint, "http://127.0.0.1:9999/mcp");
+  assert.equal(fromEnv.paymentHeader, "test-payment-token");
+
+  const fromFlag = parseBridgeArgs(["--endpoint", "http://127.0.0.1:8787/mcp"], {
+    X402_MCP_URL: "http://127.0.0.1:9999/mcp",
+  });
+  assert.equal(fromFlag.endpoint, "http://127.0.0.1:8787/mcp");
+
+  assert.equal(parseBridgeArgs(["--help"], {}).help, true);
+  assert.equal(parseBridgeArgs(["--version"], {}).version, true);
+  assert.throws(() => parseBridgeArgs(["--endpoint", "ftp://bad.example/mcp"], {}), /Unsupported --endpoint protocol/);
+
+  // Direct handler tests: parse error, notification 202, network error, payment header forwarding
+  const stderrChunks = [];
+  const mockStderr = { write: (s) => stderrChunks.push(s) };
+  const capturedRequests = [];
+
+  const handler = createBridgeHandler({
+    endpoint: "http://mock.local/mcp",
+    paymentHeader: "signed-base64-payload",
+    stderr: mockStderr,
+    fetchImpl: async (url, init) => {
+      capturedRequests.push({ url, headers: init.headers, body: init.body });
+      const msg = JSON.parse(init.body);
+      if (msg.method === "notifications/initialized") {
+        return new Response(null, { status: 202 });
+      }
+      if (msg.method === "fail/network") {
+        throw new Error("ECONNREFUSED");
+      }
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { ok: true } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  // Blank line -> null
+  assert.equal(await handler.processLine("   "), null);
+
+  // Broken JSON -> -32700 parse error on stdout + stderr diagnostic
+  const parseErrOut = await handler.processLine("{not valid json");
+  const parseErrJson = JSON.parse(parseErrOut);
+  assert.equal(parseErrJson.jsonrpc, "2.0");
+  assert.equal(parseErrJson.id, null);
+  assert.equal(parseErrJson.error.code, -32700);
+
+  // Notification -> 202 -> null (no stdout)
+  const notifOut = await handler.processLine(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+  assert.equal(notifOut, null);
+
+  // Normal request -> forwards PAYMENT-SIGNATURE & MCP-Protocol-Version
+  const okOut = await handler.processLine(JSON.stringify({ jsonrpc: "2.0", id: 7, method: "ping" }));
+  assert.deepEqual(JSON.parse(okOut), { jsonrpc: "2.0", id: 7, result: { ok: true } });
+  const pingReq = capturedRequests[capturedRequests.length - 1];
+  assert.equal(pingReq.headers["payment-signature"], "signed-base64-payload");
+  assert.equal(pingReq.headers["mcp-protocol-version"], "2025-03-26");
+
+  // Network error on request with id -> -32603
+  const netErrOut = await handler.processLine(JSON.stringify({ jsonrpc: "2.0", id: 8, method: "fail/network" }));
+  const netErrJson = JSON.parse(netErrOut);
+  assert.equal(netErrJson.id, 8);
+  assert.equal(netErrJson.error.code, -32603);
+  assert.match(netErrJson.error.message, /ECONNREFUSED/);
+
+  // Network error on notification (no id) -> null (silent on stdout)
+  const netNotifOut = await handler.processLine(JSON.stringify({ jsonrpc: "2.0", method: "fail/network" }));
+  assert.equal(netNotifOut, null);
+  assert.ok(stderrChunks.some((line) => line.includes("ECONNREFUSED")));
+
+  // Convenience export processLine
+  const quickOut = await processLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "ping" }), {
+    endpoint: "http://mock.local/mcp",
+    fetchImpl: async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 9, result: {} }), { status: 200 }),
+  });
+  assert.deepEqual(JSON.parse(quickOut), { jsonrpc: "2.0", id: 9, result: {} });
+});
+
+test("bin/mcp-bridge.mjs spawns end-to-end against local HTTP MCP server (initialize, notifications/initialized, tools/list, resources/list, prompts/list, unpaid tools/call x402 challenge)", async () => {
+  const { fetchImpl } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+  const bridgeScriptPath = fileURLToPath(new URL("../bin/mcp-bridge.mjs", import.meta.url));
+
+  // Start ephemeral local HTTP server backed by worker.fetch
+  const server = http.createServer(async (req, res) => {
+    const method = (req.method || "GET").toUpperCase();
+    const url = `http://${req.headers.host || "127.0.0.1"}${req.url || "/"}`;
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (v === undefined) continue;
+      if (Array.isArray(v)) v.forEach((item) => headers.append(k, item));
+      else headers.set(k, v);
+    }
+    let body;
+    if (!["GET", "HEAD"].includes(method)) {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+      body = Buffer.concat(chunks);
+    }
+    const webRes = await worker.fetch(new Request(url, { method, headers, body }), env);
+    res.statusCode = webRes.status;
+    webRes.headers.forEach((val, key) => res.setHeader(key, val));
+    res.end(Buffer.from(await webRes.arrayBuffer()));
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const endpoint = `http://127.0.0.1:${port}/mcp`;
+
+  const runCli = (args, stdinPayload = "") =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [bridgeScriptPath, ...args], {
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => {
+        stdout += d.toString("utf8");
+      });
+      child.stderr.on("data", (d) => {
+        stderr += d.toString("utf8");
+      });
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ code, stdout, stderr }));
+      if (stdinPayload) {
+        child.stdin.write(stdinPayload);
+      }
+      child.stdin.end();
+    });
+
+  try {
+    // --version & --help sanity checks
+    const verRun = await runCli(["--version"]);
+    assert.equal(verRun.code, 0);
+    assert.match(verRun.stdout, /x402-data-worker-mcp 1\.7\.0/);
+
+    const helpRun = await runCli(["--help"]);
+    assert.equal(helpRun.code, 0);
+    assert.match(helpRun.stdout, /--endpoint/);
+    assert.match(helpRun.stdout, /X402_PAYMENT_HEADER/);
+
+    // Full MCP stdio session against live local /mcp server
+    const stdinLines = [
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-03-26", clientInfo: { name: "stdio-test", version: "1.0.0" } },
+      }),
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+      JSON.stringify({ jsonrpc: "2.0", id: 3, method: "resources/list", params: {} }),
+      JSON.stringify({ jsonrpc: "2.0", id: 4, method: "prompts/list", params: {} }),
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 5,
+        method: "tools/call",
+        params: { name: "crypto_primary", arguments: { symbol: "BTC" } },
+      }),
+      "{broken-stdin-json",
+    ].join("\n") + "\n";
+
+    const bridgeRun = await runCli(["--endpoint", endpoint], stdinLines);
+    assert.equal(bridgeRun.code, 0, `Bridge exited with ${bridgeRun.code}; stderr=${bridgeRun.stderr}`);
+
+    const outputLines = bridgeRun.stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    // 6 responses expected (notifications/initialized MUST produce 0 stdout lines!)
+    assert.equal(outputLines.length, 6, `Expected 6 JSON-RPC stdout lines, got ${outputLines.length}: ${bridgeRun.stdout}`);
+
+    const parsed = outputLines.map((line) => JSON.parse(line));
+
+    // 1. initialize
+    assert.equal(parsed[0].id, 1);
+    assert.equal(parsed[0].result.protocolVersion, "2025-03-26");
+    assert.deepEqual(parsed[0].result.serverInfo, { name: "x402-data-worker", version: "1.7.0" });
+
+    // 2. tools/list
+    assert.equal(parsed[1].id, 2);
+    assert.equal(parsed[1].result.tools.length, 20);
+
+    // 3. resources/list
+    assert.equal(parsed[2].id, 3);
+    assert.equal(parsed[2].result.resources.length, 3);
+
+    // 4. prompts/list
+    assert.equal(parsed[3].id, 4);
+    assert.equal(parsed[3].result.prompts.length, 3);
+
+    // 5. unpaid tools/call -> structured x402 payment challenge
+    assert.equal(parsed[4].id, 5);
+    assert.equal(parsed[4].result.isError, true);
+    const challenge = parsed[4].result._meta?.["x402/payment-required"];
+    assert.ok(challenge, "Expected _meta['x402/payment-required'] from unpaid tools/call via stdio bridge");
+    assert.equal(challenge.x402Version, 2);
+    assert.equal(challenge.accepts.length, 2);
+    assert.equal(challenge.facilitator, DEFAULT_CONFIG.facilitatorUrl);
+
+    // 6. broken JSON -> -32700 parse error on stdout, diagnostic on stderr
+    assert.equal(parsed[5].id, null);
+    assert.equal(parsed[5].error.code, -32700);
+    assert.match(bridgeRun.stderr, /Invalid JSON on stdin/i);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
