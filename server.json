@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.devbox-zero-ops/x402-data-worker",
+  "title": "x402 Data & Web Extraction MCP (17 Pay-Per-Call USDC Tools)",
+  "description": "17 pay-per-call x402 USDC tools (Base/Solana): web/CSV/JSON, crypto OHLCV/DeFi, wallets, YT, DNS",
+  "repository": {
+    "url": "https://github.com/devbox-zero-ops/x402-data-worker",
+    "source": "github"
+  },
+  "version": "1.4.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://x402-data-worker.onrender.com/mcp"
+    }
+  ]
+}

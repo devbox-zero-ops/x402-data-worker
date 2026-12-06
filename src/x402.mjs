@@ -11,9 +11,9 @@ export const CORS_HEADERS = Object.freeze({
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
   "access-control-allow-headers":
-    "Content-Type, Accept, X-PAYMENT, PAYMENT-SIGNATURE, X-X402-VERSION, Authorization",
+    "Content-Type, Accept, X-PAYMENT, PAYMENT-SIGNATURE, X-X402-VERSION, Authorization, MCP-Protocol-Version, Mcp-Session-Id",
   "access-control-expose-headers":
-    "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE",
+    "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Mcp-Session-Id",
 });
 
 export function encodeBase64Json(obj) {

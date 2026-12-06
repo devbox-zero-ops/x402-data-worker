@@ -44,6 +44,7 @@ export function buildWellKnownX402(origin, config, solanaFeePayer) {
       description: config.serviceDescription,
       openapi: `${origin}/openapi.json`,
       llms_txt: `${origin}/llms.txt`,
+      mcp: `${origin}/mcp`,
       health: `${origin}/health`,
       directory: `${origin}/`,
     },
@@ -121,6 +122,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
     },
     tags: [
       { name: "discovery", description: "Free health, directory, and x402 Bazaar manifests" },
+      { name: "mcp", description: "Native Streamable HTTP Model Context Protocol (MCP) server for AI agents" },
       { name: "csv", description: "Messy CSV/TSV repair and normalization" },
       { name: "json", description: "Messy JSON/JSONL repair, flattening, and schema profiling" },
       { name: "data-cleaning", description: "Deterministic tabular cleaning and schema inference" },
@@ -196,6 +198,76 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
                   schema: { type: "string" },
                 },
               },
+            },
+          },
+        },
+      },
+      "/mcp": {
+        get: {
+          operationId: "getMcpInfo",
+          summary: "MCP Streamable HTTP server info, tool catalog summary, and client setup snippet",
+          description:
+            "Returns Streamable HTTP Model Context Protocol (MCP) server metadata, supported protocol versions, list of all 17 x402-monetized tools, and a ready-to-paste claude_desktop_config mcpServers snippet.",
+          tags: ["discovery", "mcp"],
+          security: [],
+          responses: {
+            "200": {
+              description: "MCP Streamable HTTP server metadata and client configuration",
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                },
+              },
+            },
+          },
+        },
+        post: {
+          operationId: "postMcpJsonRpc",
+          summary: "Native Streamable HTTP MCP JSON-RPC 2.0 server (17 x402 USDC tools)",
+          description:
+            "Stateless MCP Streamable HTTP JSON-RPC 2.0 endpoint (protocolVersion 2025-03-26 with 2024-11-05 negotiation). Discovery methods (initialize, notifications/initialized, ping, tools/list) are 100% free. Paid tools/call executions handle x402 Base/Solana USDC settlement in-band via params._meta['x402/payment'] (@x402/mcp) or HTTP PAYMENT-SIGNATURE / X-PAYMENT headers.",
+          tags: ["discovery", "mcp"],
+          security: [],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["jsonrpc", "method"],
+                  properties: {
+                    jsonrpc: { type: "string", const: "2.0" },
+                    id: { description: "JSON-RPC request identifier (omit for notifications)" },
+                    method: {
+                      type: "string",
+                      enum: ["initialize", "notifications/initialized", "ping", "tools/list", "tools/call"],
+                    },
+                    params: { type: "object" },
+                  },
+                },
+                example: {
+                  jsonrpc: "2.0",
+                  id: 1,
+                  method: "tools/list",
+                  params: {},
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "JSON-RPC 2.0 response (including in-band x402 payment challenges or settlement receipts)",
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                },
+              },
+            },
+            "202": {
+              description: "Accepted (empty body) for JSON-RPC notifications such as notifications/initialized",
+            },
+            "400": {
+              description: "JSON-RPC 2.0 parse error (-32700) or invalid request (-32600)",
             },
           },
         },
@@ -1125,11 +1197,13 @@ function renderDirectoryHtml(origin, config, solanaFeePayer) {
       <span class="badge">Base USDC (${config.baseNetworkV2})</span>
       <span class="badge">Solana USDC (${config.solanaNetworkV2})</span>
       <span class="badge">Zero-KYC Self-Custody</span>
+      <span class="badge">Native MCP Server (/mcp)</span>
     </div>
     <div class="links">
       <a href="/.well-known/x402">/.well-known/x402</a>
       <a href="/openapi.json">/openapi.json</a>
       <a href="/llms.txt">/llms.txt</a>
+      <a href="/mcp">/mcp</a>
       <a href="/health">/health</a>
       <a href="/?format=json">JSON Directory</a>
     </div>
@@ -1158,6 +1232,15 @@ function renderDirectoryHtml(origin, config, solanaFeePayer) {
 const paidFetch = wrapFetchWithPayment(fetch, signer);
 const res = await paidFetch("${origin}/api/v1/page-tables?url=https://example.com");
 console.log(await res.json());</code></pre>
+      <h2>Native MCP Server (Streamable HTTP)</h2>
+      <pre><code>{
+  "mcpServers": {
+    "x402-data-worker": {
+      "type": "http",
+      "url": "${origin}/mcp"
+    }
+  }
+}</code></pre>
     </section>
   </main>
 </body>
@@ -1193,6 +1276,7 @@ export async function handleDirectory(request, config, fetchImpl = fetch) {
       well_known: `${origin}/.well-known/x402`,
       openapi: `${origin}/openapi.json`,
       llms_txt: `${origin}/llms.txt`,
+      mcp: `${origin}/mcp`,
       health: `${origin}/health`,
     },
     wallets: {
@@ -1236,6 +1320,7 @@ export async function handleDirectory(request, config, fetchImpl = fetch) {
       youtube_transcript_curl: `curl -i "${origin}/api/v1/youtube-transcript?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ&lang=en"`,
       domain_intel_curl: `curl -i "${origin}/api/v1/domain-intel?domain=cloudflare.com"`,
       github_repo_curl: `curl -i "${origin}/api/v1/github-repo?repo=coinbase/x402"`,
+      mcp_tools_list_curl: `curl -s -X POST "${origin}/mcp" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'`,
     },
   };
 
@@ -1318,8 +1403,9 @@ export function buildLlmsTxt(origin, config, solanaFeePayer) {
     "## Free Discovery & Machine-Readable Specs",
     "",
     `- [API Directory (HTML & JSON)](${origin}/): Human & machine catalog (\`${origin}/?format=json\`)`,
-    `- [OpenAPI 3.1.0 Spec](${origin}/openapi.json): Full schema for all ${PAID_ROUTES.length + 4} routes with \`x-payment-info\` and \`security: []\` on free routes`,
+    `- [OpenAPI 3.1.0 Spec](${origin}/openapi.json): Full schema for all ${PAID_ROUTES.length + 5} routes with \`x-payment-info\` and \`security: []\` on free routes`,
     `- [x402 Bazaar Manifest](${origin}/.well-known/x402): Standard x402 discovery manifest with per-route accepts & Bazaar schemas`,
+    `- [MCP Streamable HTTP Server](${origin}/mcp): Native JSON-RPC 2.0 MCP endpoint (\`POST /mcp\`, info at \`GET /mcp\`) exposing all ${PAID_ROUTES.length} paid tools (free \`initialize\` & \`tools/list\`; x402 USDC via \`params._meta["x402/payment"]\` or \`PAYMENT-SIGNATURE\` header)`,
     `- [Health Check](${origin}/health): Live service health and PayAI Facilitator connectivity check`,
     `- [LLMs Catalog](${origin}/llms.txt): This concise llmstxt.org document`,
     "",
@@ -1332,6 +1418,13 @@ export function buildLlmsTxt(origin, config, solanaFeePayer) {
     "1. Call any paid route without payment to receive HTTP `402` with Base64-encoded `PAYMENT-REQUIRED` header + matching JSON body.",
     "2. Sign an exact USDC authorization on Base (`eip155:8453`) or Solana (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`) using `@x402/fetch` or any x402 client.",
     "3. Retry the request with `PAYMENT-SIGNATURE: <base64-json>` (or legacy `X-PAYMENT`) to receive HTTP `200` + `PAYMENT-RESPONSE` settlement receipt.",
+    "",
+    "## MCP Client Setup (Streamable HTTP)",
+    "",
+    "Connect Claude Desktop, Cursor, Antigravity, Codex, or `@x402/mcp` directly to the native Streamable HTTP MCP server:",
+    "",
+    `- Endpoint: \`${origin}/mcp\` (\`POST /mcp\` for JSON-RPC 2.0; \`GET /mcp\` for server metadata)`,
+    `- Free discovery probe: \`curl -s -X POST "${origin}/mcp" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'\``,
     "",
   ].join("\n");
 }

@@ -18,6 +18,7 @@ import { FAVICON_ICO_BYTES, FAVICON_SVG } from "./favicon.mjs";
 import { fetchGitHubRepo } from "./github-repo.mjs";
 import { extractDocument, extractPromptScanText } from "./html-extract.mjs";
 import { normalizeJsonPayload } from "./json-normalize.mjs";
+import { handleMcpGet, handleMcpPost } from "./mcp.mjs";
 import { scanPromptGuard, summarizePromptGuard } from "./prompt-guard.mjs";
 import { parseFeed } from "./rss-parse.mjs";
 import { auditSite } from "./site-audit.mjs";
@@ -781,6 +782,71 @@ async function handleGitHubRepo(request, config, fetchImpl) {
   }
 }
 
+function executePaidRoute(paidRoute, request, { origin, config, activeFetch }) {
+  const resourceUrl = `${origin}${paidRoute.path}`;
+  return withX402Payment({
+    request,
+    route: paidRoute,
+    resourceUrl,
+    config,
+    fetchImpl: activeFetch,
+    handler: async () => {
+      if (paidRoute.id === "csv-clean") {
+        return handleCsvClean(request, config);
+      }
+      if (paidRoute.id === "page-tables") {
+        return handlePageTables(request, config, activeFetch);
+      }
+      if (paidRoute.id === "html-to-markdown") {
+        return handleHtmlToMarkdown(request, config, activeFetch);
+      }
+      if (paidRoute.id === "url-meta") {
+        return handleUrlMeta(request, config, activeFetch);
+      }
+      if (paidRoute.id === "json-normalize") {
+        return handleJsonNormalize(request, config);
+      }
+      if (paidRoute.id === "rss-json") {
+        return handleRssJson(request, config, activeFetch);
+      }
+      if (paidRoute.id === "crypto-primary") {
+        return handleCryptoPrimary(request, config, activeFetch);
+      }
+      if (paidRoute.id === "crypto-ohlcv") {
+        return handleCryptoOhlcv(request, config, activeFetch);
+      }
+      if (paidRoute.id === "crypto-orderbook") {
+        return handleCryptoOrderbook(request, config, activeFetch);
+      }
+      if (paidRoute.id === "defi-yields") {
+        return handleDefiYields(request, config, activeFetch);
+      }
+      if (paidRoute.id === "prompt-guard") {
+        return handlePromptGuard(request, config);
+      }
+      if (paidRoute.id === "site-audit") {
+        return handleSiteAudit(request, config, activeFetch);
+      }
+      if (paidRoute.id === "evm-wallet") {
+        return handleEvmWallet(request, config, activeFetch);
+      }
+      if (paidRoute.id === "solana-wallet") {
+        return handleSolanaWallet(request, config, activeFetch);
+      }
+      if (paidRoute.id === "youtube-transcript") {
+        return handleYouTubeTranscript(request, config, activeFetch);
+      }
+      if (paidRoute.id === "domain-intel") {
+        return handleDomainIntel(request, config, activeFetch);
+      }
+      if (paidRoute.id === "github-repo") {
+        return handleGitHubRepo(request, config, activeFetch);
+      }
+      return jsonResponse({ error: "Route handler missing." }, 500);
+    },
+  });
+}
+
 export function createWorker({ fetchImpl } = {}) {
   return {
     async fetch(request, env = {}, _ctx) {
@@ -846,71 +912,34 @@ export function createWorker({ fetchImpl } = {}) {
         return handleLlmsTxt(request, config, activeFetch);
       }
 
+      // Native Streamable HTTP MCP Server Endpoint
+      if (pathname === "/mcp") {
+        if (method === "GET") {
+          return handleMcpGet(request, config);
+        }
+        if (method === "POST") {
+          return handleMcpPost(request, {
+            origin,
+            config,
+            executePaidRoute: (route, syntheticReq) =>
+              executePaidRoute(route, syntheticReq, { origin, config, activeFetch }),
+          });
+        }
+        return jsonResponse(
+          {
+            error: `Method ${method} not allowed on /mcp.`,
+            allowed_methods: ["GET", "POST", "OPTIONS"],
+            hint: `Use POST ${origin}/mcp for MCP Streamable HTTP JSON-RPC 2.0 or GET ${origin}/mcp for server info.`,
+          },
+          405,
+          { allow: "GET, POST, OPTIONS" }
+        );
+      }
+
       // Paid x402 Endpoints
       const paidRoute = findPaidRoute(method, pathname);
       if (paidRoute) {
-        const resourceUrl = `${origin}${paidRoute.path}`;
-        return withX402Payment({
-          request,
-          route: paidRoute,
-          resourceUrl,
-          config,
-          fetchImpl: activeFetch,
-          handler: async () => {
-            if (paidRoute.id === "csv-clean") {
-              return handleCsvClean(request, config);
-            }
-            if (paidRoute.id === "page-tables") {
-              return handlePageTables(request, config, activeFetch);
-            }
-            if (paidRoute.id === "html-to-markdown") {
-              return handleHtmlToMarkdown(request, config, activeFetch);
-            }
-            if (paidRoute.id === "url-meta") {
-              return handleUrlMeta(request, config, activeFetch);
-            }
-            if (paidRoute.id === "json-normalize") {
-              return handleJsonNormalize(request, config);
-            }
-            if (paidRoute.id === "rss-json") {
-              return handleRssJson(request, config, activeFetch);
-            }
-            if (paidRoute.id === "crypto-primary") {
-              return handleCryptoPrimary(request, config, activeFetch);
-            }
-            if (paidRoute.id === "crypto-ohlcv") {
-              return handleCryptoOhlcv(request, config, activeFetch);
-            }
-            if (paidRoute.id === "crypto-orderbook") {
-              return handleCryptoOrderbook(request, config, activeFetch);
-            }
-            if (paidRoute.id === "defi-yields") {
-              return handleDefiYields(request, config, activeFetch);
-            }
-            if (paidRoute.id === "prompt-guard") {
-              return handlePromptGuard(request, config);
-            }
-            if (paidRoute.id === "site-audit") {
-              return handleSiteAudit(request, config, activeFetch);
-            }
-            if (paidRoute.id === "evm-wallet") {
-              return handleEvmWallet(request, config, activeFetch);
-            }
-            if (paidRoute.id === "solana-wallet") {
-              return handleSolanaWallet(request, config, activeFetch);
-            }
-            if (paidRoute.id === "youtube-transcript") {
-              return handleYouTubeTranscript(request, config, activeFetch);
-            }
-            if (paidRoute.id === "domain-intel") {
-              return handleDomainIntel(request, config, activeFetch);
-            }
-            if (paidRoute.id === "github-repo") {
-              return handleGitHubRepo(request, config, activeFetch);
-            }
-            return jsonResponse({ error: "Route handler missing." }, 500);
-          },
-        });
+        return executePaidRoute(paidRoute, request, { origin, config, activeFetch });
       }
 
       // Helpful 405 when method mismatches a known paid route
@@ -939,6 +968,8 @@ export function createWorker({ fetchImpl } = {}) {
             "GET /.well-known/x402",
             "GET /openapi.json",
             "GET /llms.txt",
+            "GET /mcp",
+            "POST /mcp",
             "POST /api/v1/csv-clean",
             "GET /api/v1/page-tables?url=...",
             "POST /api/v1/html-to-markdown",

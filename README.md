@@ -1,6 +1,6 @@
 # x402 Data & Web Extraction API (`x402-data-worker`)
 
-Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API (`v1.3.0`, 17 paid USDC routes + free `GET /llms.txt`, 21 OpenAPI paths) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, DeFiLlama yield rankings, multi-chain EVM & Solana wallet balances, YouTube transcripts, DNS/SPF/DMARC domain intel, and GitHub repo analytics. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
+Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API + native **Streamable HTTP MCP Server** (`v1.4.0`, 17 paid USDC routes + free `GET /llms.txt` & `GET/POST /mcp`, 22 OpenAPI paths) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, DeFiLlama yield rankings, multi-chain EVM & Solana wallet balances, YouTube transcripts, DNS/SPF/DMARC domain intel, and GitHub repo analytics. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
 
 Live Production Origin: **`https://x402-data-worker.onrender.com`** · Indexed on **`x402scan.com`** & **`402directory.com`**.
 
@@ -22,8 +22,10 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 | `GET` | `/health` | Live service health + PayAI Facilitator `/supported` connectivity check |
 | `GET` | `/.well-known/x402` | Standard machine-readable x402 Bazaar / `x402scan.com` discovery manifest |
 | `GET` | `/favicon.ico` | Binary 16x16 32-bit RGBA ICO (`image/x-icon`; vector SVG remains at `/icon.svg`) |
-| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `x-payment-info` metadata, contact info, and JSON schemas (21/21 paths) |
+| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `x-payment-info` metadata, contact info, and JSON schemas (22/22 paths) |
 | `GET` | `/llms.txt` | Standard `llmstxt.org` concise plain-text AI-agent catalog with pricing, schemas, and `curl` examples |
+| `GET` | `/mcp` | Streamable HTTP MCP server info, 17-tool catalog summary, and ready-to-paste `claude_desktop_config` snippet |
+| `POST` | `/mcp` | Native Streamable HTTP MCP JSON-RPC 2.0 server (`initialize`, `ping`, `tools/list` free; `tools/call` settles via x402 USDC) |
 
 ### Paid Pay-Per-Call (`HTTP 402` when unpaid)
 | Method | Path | Price | Atomic USDC | Capabilities |
@@ -45,6 +47,31 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 | `GET` | `/api/v1/youtube-transcript?url=...&lang=en` | `$0.005` | `5000` | Parses YouTube URLs/IDs, extracts balanced-JSON video metadata and best-match caption XML (`<text>` / `<p>`) into clean transcript text, timestamped segments, word count, and available languages |
 | `GET` | `/api/v1/domain-intel?domain=cloudflare.com` | `$0.003` | `3000` | Parallel Cloudflare DoH queries (`A`/`AAAA`/`MX`/`NS`/`TXT`/`_dmarc`), SPF & DMARC parsing, DNS/email/hosting provider detection, and deterministic `A`–`F` email security grade with issues |
 | `GET` | `/api/v1/github-repo?repo=coinbase/x402` | `$0.003` | `3000` | Parallel GitHub public API queries for stars, forks, open issues, language breakdown %, latest release, license, topics, days since push, and deterministic `0-100` activity health score |
+
+## MCP Client Setup (`mcpServers`)
+
+All 17 paid endpoints are natively exposed over **MCP Streamable HTTP** (`protocolVersion: "2025-03-26"`, backwards-compatible with `"2024-11-05"`) at `https://x402-data-worker.onrender.com/mcp` with **zero runtime dependencies**. Discovery (`GET /mcp`, `initialize`, `notifications/initialized`, `ping`, `tools/list`) is 100% free; paid `tools/call` executions support both **`@x402/mcp`** (`params._meta["x402/payment"]`) and standard HTTP headers (`PAYMENT-SIGNATURE` / `X-PAYMENT`).
+
+Add to Claude Desktop, Cursor, Antigravity, or Codex (`mcpServers`):
+
+```json
+{
+  "mcpServers": {
+    "x402-data-worker": {
+      "type": "http",
+      "url": "https://x402-data-worker.onrender.com/mcp"
+    }
+  }
+}
+```
+
+Inspect all 17 tools for free via `curl`:
+
+```bash
+curl -s -X POST "https://x402-data-worker.onrender.com/mcp" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+```
 
 ## Protocol Details (Verified Live Against `facilitator.payai.network`)
 
