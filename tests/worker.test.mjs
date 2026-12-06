@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import { DEFAULT_CONFIG } from "../src/config.mjs";
 import { cleanCsv } from "../src/csv-clean.mjs";
@@ -155,10 +156,11 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   const dirJsonRes = await worker.fetch(new Request(`${TEST_ORIGIN}/`, { headers: { accept: "application/json" } }), env);
   assert.equal(dirJsonRes.status, 200);
   const dirJson = await dirJsonRes.json();
-  assert.equal(dirJson.version, "1.5.0");
+  assert.equal(dirJson.version, "1.6.0");
   assert.equal(dirJson.x402Version, 2);
   assert.equal(dirJson.facilitator, "https://facilitator.payai.network");
   assert.equal(dirJson.discovery.llms_txt, `${TEST_ORIGIN}/llms.txt`);
+  assert.equal(dirJson.discovery.robots_txt, `${TEST_ORIGIN}/robots.txt`);
   assert.equal(dirJson.discovery.mcp, `${TEST_ORIGIN}/mcp`);
   assert.equal(dirJson.discovery.well_known_mcp, `${TEST_ORIGIN}/.well-known/mcp.json`);
   assert.equal(dirJson.wallets.base.payTo, "0xe4c8739bCC488bD98978CE976511735e0499d432");
@@ -204,7 +206,7 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   const wk = await wkRes.json();
   assert.equal(wk.version, 1);
   assert.equal(wk.x402Version, 2);
-  assert.equal(wk.service.version, "1.5.0");
+  assert.equal(wk.service.version, "1.6.0");
   assert.equal(wk.service.llms_txt, `${TEST_ORIGIN}/llms.txt`);
   assert.equal(wk.service.mcp, `${TEST_ORIGIN}/mcp`);
   assert.equal(wk.service.well_known_mcp, `${TEST_ORIGIN}/.well-known/mcp.json`);
@@ -266,26 +268,34 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
     assert.ok(allTags.has(requiredTag), `Missing required tag: ${requiredTag}`);
   }
 
-  // GET /openapi.json (26 of 26 resources: 6 free + 20 paid)
+  // GET /openapi.json (27 of 27 resources: 7 free + 20 paid)
   const oapiRes = await worker.fetch(new Request(`${TEST_ORIGIN}/openapi.json`), env);
   assert.equal(oapiRes.status, 200);
   const oapi = await oapiRes.json();
   assert.equal(oapi.openapi, "3.1.0");
-  assert.equal(oapi.info.version, "1.5.0");
+  assert.equal(oapi.info.version, "1.6.0");
   assert.equal(oapi.info.contact.email, "chenweiyi0827@gmail.com");
   assert.equal(typeof oapi.info["x-guidance"], "string");
   assert.match(oapi.info["x-guidance"], /eip155:8453/);
   assert.match(oapi.info["x-guidance"], /solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/);
   assert.match(oapi.info["x-guidance"], /\/mcp/);
   assert.match(oapi.info["x-guidance"], /facilitator\.payai\.network/);
-  assert.equal(Object.keys(oapi.paths).length, 26);
+  assert.deepEqual(oapi["x-agentcash-guidance"], { llmsTxtUrl: `${TEST_ORIGIN}/llms.txt` });
+  assert.equal(
+    oapi.components?.securitySchemes?.x402Payment,
+    undefined,
+    "OpenAPI must NOT declare an apiKey securityScheme so @agentcash/discovery derives auth='paid' instead of 'apiKey+paid'"
+  );
+  assert.equal(Object.keys(oapi.paths).length, 27);
   assert.deepEqual(oapi.paths["/"].get.security, []);
   assert.deepEqual(oapi.paths["/health"].get.security, []);
   assert.deepEqual(oapi.paths["/.well-known/x402"].get.security, []);
   assert.deepEqual(oapi.paths["/.well-known/mcp.json"].get.security, []);
   assert.deepEqual(oapi.paths["/llms.txt"].get.security, []);
+  assert.deepEqual(oapi.paths["/robots.txt"].get.security, []);
   assert.deepEqual(oapi.paths["/mcp"].get.security, []);
   assert.deepEqual(oapi.paths["/mcp"].post.security, []);
+  assert.deepEqual(oapi.paths["/mcp"].delete.security, []);
   for (const [pathKey, methodKey] of [
     ["/api/v1/csv-clean", "post"],
     ["/api/v1/page-tables", "get"],
@@ -310,9 +320,13 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   ]) {
     const op = oapi.paths[pathKey]?.[methodKey];
     assert.ok(op, `Missing OpenAPI operation ${methodKey.toUpperCase()} ${pathKey}`);
-    assert.deepEqual(op.security, [{ x402Payment: [] }]);
+    assert.deepEqual(op.security, [], `Paid route ${pathKey} must have security: [] so @agentcash/discovery derives paid (not apiKey+paid)`);
     assert.ok(op["x-payment-info"], `Missing x-payment-info on ${pathKey}`);
-    assert.equal(op["x-payment-info"].pricingMode, "fixed", `Missing pricingMode: fixed on ${pathKey}`);
+    assert.equal(op["x-payment-info"].price?.mode, "fixed", `Missing price.mode: fixed on ${pathKey}`);
+    assert.equal(op["x-payment-info"].price?.currency, "USD", `Missing price.currency: USD on ${pathKey}`);
+    assert.ok(Number(op["x-payment-info"].price?.amount) > 0, `Missing positive price.amount on ${pathKey}`);
+    assert.deepEqual(op["x-payment-info"].protocols, [{ x402: {} }], `Canonical protocols [{ x402: {} }] required on ${pathKey}`);
+    assert.equal(op["x-payment-info"].x402Version, 2, `Missing x402Version: 2 on ${pathKey}`);
   }
 
   // GET /health
@@ -320,7 +334,7 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   assert.equal(healthRes.status, 200);
   const health = await healthRes.json();
   assert.equal(health.status, "ok");
-  assert.equal(health.version, "1.5.0");
+  assert.equal(health.version, "1.6.0");
   assert.equal(health.facilitator.base_v2_supported, true);
   assert.equal(health.facilitator.solana_v2_supported, true);
   assert.ok(health.telemetry && typeof health.telemetry === "object");
@@ -1674,7 +1688,7 @@ test("Free GET /llms.txt serves concise llmstxt.org catalog with all 20 paid end
 
   const text = await res.text();
   assert.match(text, /^# x402 Data & Web Extraction API/);
-  assert.match(text, /Version: 1\.5\.0/);
+  assert.match(text, /Version: 1\.6\.0/);
   assert.match(text, /0xe4c8739bCC488bD98978CE976511735e0499d432/);
   assert.match(text, /89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG/);
   assert.match(text, /eip155:8453/);
@@ -2394,15 +2408,23 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
   assert.equal(info.transport, "streamable-http");
   assert.equal(info.endpoint, `${TEST_ORIGIN}/mcp`);
   assert.equal(info.tools_count, 20);
-  assert.equal(info.version, "1.5.0");
+  assert.equal(info.resources_count, 3);
+  assert.equal(info.prompts_count, 3);
+  assert.equal(info.version, "1.6.0");
   assert.equal(info.links.well_known_mcp, `${TEST_ORIGIN}/.well-known/mcp.json`);
   assert.equal(info.claude_desktop_config?.mcpServers?.["x402-data-worker"]?.url, `${TEST_ORIGIN}/mcp`);
   assert.equal(info.claude_desktop_config?.mcpServers?.["x402-data-worker"]?.type, "http");
 
-  // Unsupported method (DELETE /mcp) -> 405 Method Not Allowed
+  // Stateless DELETE /mcp -> 204 No Content per MCP Streamable HTTP 2025-03-26
   const delRes = await worker.fetch(new Request(`${TEST_ORIGIN}/mcp`, { method: "DELETE" }), env);
-  assert.equal(delRes.status, 405);
-  assert.match(delRes.headers.get("allow") || "", /GET, POST, OPTIONS/);
+  assert.equal(delRes.status, 204);
+  assert.equal(await delRes.text(), "");
+  assert.equal(delRes.headers.get("mcp-protocol-version"), "2025-03-26");
+
+  // Unsupported method (PUT /mcp) -> 405 Method Not Allowed
+  const putRes = await worker.fetch(new Request(`${TEST_ORIGIN}/mcp`, { method: "PUT" }), env);
+  assert.equal(putRes.status, 405);
+  assert.match(putRes.headers.get("allow") || "", /GET, POST, DELETE, OPTIONS/);
 
   // 2. initialize (default 2025-03-26, 2024-11-05 negotiation, future fallback)
   const initRes = await mcpPost({
@@ -2412,12 +2434,17 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
     params: { protocolVersion: "2025-03-26", clientInfo: { name: "test-client", version: "1.0.0" } },
   });
   assert.equal(initRes.status, 200);
+  assert.equal(initRes.headers.get("mcp-protocol-version"), "2025-03-26");
   const initJson = await initRes.json();
   assert.equal(initJson.jsonrpc, "2.0");
   assert.equal(initJson.id, 1);
   assert.equal(initJson.result.protocolVersion, "2025-03-26");
-  assert.deepEqual(initJson.result.capabilities, { tools: { listChanged: false } });
-  assert.deepEqual(initJson.result.serverInfo, { name: "x402-data-worker", version: "1.5.0" });
+  assert.deepEqual(initJson.result.capabilities, {
+    tools: { listChanged: false },
+    resources: { subscribe: false, listChanged: false },
+    prompts: { listChanged: false },
+  });
+  assert.deepEqual(initJson.result.serverInfo, { name: "x402-data-worker", version: "1.6.0" });
   assert.match(initJson.result.instructions, /Base USDC/i);
   assert.match(initJson.result.instructions, /Solana USDC/i);
   assert.match(initJson.result.instructions, /x402/i);
@@ -2541,7 +2568,7 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
   assert.equal(unknownToolJson.error?.code, -32602);
   assert.match(unknownToolJson.error?.message || "", /Unknown tool/i);
 
-  const unknownMethodRes = await mcpPost({ jsonrpc: "2.0", id: 11, method: "resources/list" });
+  const unknownMethodRes = await mcpPost({ jsonrpc: "2.0", id: 11, method: "unknown/method" });
   assert.equal(unknownMethodRes.status, 200);
   assert.equal((await unknownMethodRes.json()).error?.code, -32601);
 
@@ -2778,7 +2805,7 @@ test("Free GET /.well-known/mcp.json manifest & zero-PII /health live traffic te
   assert.match(wkMcpRes.headers.get("content-type") || "", /application\/json/i);
   const wkMcp = await wkMcpRes.json();
   assert.equal(wkMcp.name, "io.github.devbox-zero-ops/x402-data-worker");
-  assert.equal(wkMcp.version, "1.5.0");
+  assert.equal(wkMcp.version, "1.6.0");
   assert.equal(wkMcp.endpoint, `${TEST_ORIGIN}/mcp`);
   assert.equal(wkMcp.transport, "streamable-http");
   assert.deepEqual(wkMcp.protocolVersions, ["2025-03-26", "2024-11-05"]);
@@ -3384,4 +3411,438 @@ test("Paid GET /api/v1/x402-probe scores compliant x402 v2 endpoints, flags issu
   );
   assert.equal(badMethod.status, 400);
   assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 3);
+});
+
+test("Free GET /robots.txt allows crawlers and advertises all discovery endpoints", async () => {
+  const { fetchImpl } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const res = await worker.fetch(new Request(`${TEST_ORIGIN}/robots.txt`), env);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
+
+  const body = await res.text();
+  assert.match(body, /^User-agent: \*$/m);
+  assert.match(body, /^Allow: \/$/m);
+  assert.ok(body.includes(`${TEST_ORIGIN}/llms.txt`));
+  assert.ok(body.includes(`${TEST_ORIGIN}/openapi.json`));
+  assert.ok(body.includes(`${TEST_ORIGIN}/.well-known/x402`));
+  assert.ok(body.includes(`${TEST_ORIGIN}/.well-known/mcp.json`));
+  assert.ok(body.includes(`${TEST_ORIGIN}/mcp`));
+});
+
+test("MCP 2025-03-26 completeness: free resources/*, prompts/*, DELETE /mcp, SSE 405 vs JSON 200, MCP-Protocol-Version header, and TDQS tool descriptions", async () => {
+  const { fetchImpl, calls } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const mcpPost = (body, extraHeaders = {}) =>
+    worker.fetch(
+      new Request(`${TEST_ORIGIN}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...extraHeaders,
+        },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      }),
+      env
+    );
+
+  // 1. GET /mcp SSE-only Accept negotiation -> 405 with Allow: POST, OPTIONS
+  const sseOnlyRes = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/mcp`, {
+      method: "GET",
+      headers: { accept: "text/event-stream" },
+    }),
+    env
+  );
+  assert.equal(sseOnlyRes.status, 405);
+  assert.equal(sseOnlyRes.headers.get("allow"), "POST, OPTIONS");
+  assert.equal(sseOnlyRes.headers.get("mcp-protocol-version"), "2025-03-26");
+
+  // Mixed Accept headers or browser Accept continue returning 200 JSON discovery
+  for (const acceptVal of [
+    "text/event-stream, application/json",
+    "text/html,application/xhtml+xml,*/*;q=0.8",
+    "*/*",
+    "application/json",
+  ]) {
+    const okGet = await worker.fetch(
+      new Request(`${TEST_ORIGIN}/mcp`, { method: "GET", headers: { accept: acceptVal } }),
+      env
+    );
+    assert.equal(okGet.status, 200, `GET /mcp with Accept: ${acceptVal} must return 200`);
+    const okJson = await okGet.json();
+    assert.equal(okJson.resources_count, 3);
+    assert.equal(okJson.prompts_count, 3);
+  }
+
+  // 2. MCP-Protocol-Version header echoed on POST responses (including 202 notifications and 2024-11-05 negotiation)
+  const legacyInit = await mcpPost({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2024-11-05" },
+  });
+  assert.equal(legacyInit.status, 200);
+  assert.equal(legacyInit.headers.get("mcp-protocol-version"), "2024-11-05");
+
+  const notif202 = await mcpPost(
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    { "mcp-protocol-version": "2025-03-26" }
+  );
+  assert.equal(notif202.status, 202);
+  assert.equal(notif202.headers.get("mcp-protocol-version"), "2025-03-26");
+
+  // 3. resources/list, resources/templates/list, and resources/read (all 3 free resources + errors)
+  const resListResp = await mcpPost({ jsonrpc: "2.0", id: 2, method: "resources/list", params: {} });
+  assert.equal(resListResp.status, 200);
+  assert.equal(resListResp.headers.get("mcp-protocol-version"), "2025-03-26");
+  const resList = (await resListResp.json()).result.resources;
+  assert.equal(resList.length, 3);
+  assert.deepEqual(
+    resList.map((r) => r.uri),
+    ["x402://service/llms.txt", "x402://service/openapi.json", "x402://service/catalog"]
+  );
+
+  const tmplResp = await mcpPost({ jsonrpc: "2.0", id: 3, method: "resources/templates/list", params: {} });
+  assert.equal(tmplResp.status, 200);
+  assert.deepEqual((await tmplResp.json()).result, { resourceTemplates: [] });
+
+  const readLlms = await mcpPost({
+    jsonrpc: "2.0",
+    id: 4,
+    method: "resources/read",
+    params: { uri: "x402://service/llms.txt" },
+  });
+  const llmsContent = (await readLlms.json()).result.contents[0];
+  assert.equal(llmsContent.uri, "x402://service/llms.txt");
+  assert.equal(llmsContent.mimeType, "text/plain");
+  assert.match(llmsContent.text, /# x402 Data & Web Extraction API/);
+  assert.match(llmsContent.text, /Version: 1\.6\.0/);
+
+  const readOapi = await mcpPost({
+    jsonrpc: "2.0",
+    id: 5,
+    method: "resources/read",
+    params: { uri: "x402://service/openapi.json" },
+  });
+  const oapiContent = (await readOapi.json()).result.contents[0];
+  assert.equal(oapiContent.mimeType, "application/json");
+  const parsedOapi = JSON.parse(oapiContent.text);
+  assert.equal(parsedOapi.openapi, "3.1.0");
+  assert.equal(Object.keys(parsedOapi.paths).length, 27);
+
+  const readCat = await mcpPost({
+    jsonrpc: "2.0",
+    id: 6,
+    method: "resources/read",
+    params: { uri: "x402://service/catalog" },
+  });
+  const catContent = (await readCat.json()).result.contents[0];
+  assert.equal(catContent.mimeType, "application/json");
+  const parsedCat = JSON.parse(catContent.text);
+  assert.equal(parsedCat.version, "1.6.0");
+  assert.equal(parsedCat.tools_count, 20);
+  assert.equal(parsedCat.tools.length, 20);
+  assert.ok(parsedCat.tools.every((t) => t.name && t.method && t.path && t.price_usd && t.example));
+
+  const missingUri = await mcpPost({ jsonrpc: "2.0", id: 7, method: "resources/read", params: {} });
+  assert.equal((await missingUri.json()).error?.code, -32602);
+
+  const unknownUri = await mcpPost({
+    jsonrpc: "2.0",
+    id: 8,
+    method: "resources/read",
+    params: { uri: "x402://service/does-not-exist" },
+  });
+  assert.equal((await unknownUri.json()).error?.code, -32002);
+
+  // 4. prompts/list and prompts/get (all 3 workflow prompts + validation errors)
+  const promptsListResp = await mcpPost({ jsonrpc: "2.0", id: 9, method: "prompts/list", params: {} });
+  assert.equal(promptsListResp.status, 200);
+  const prompts = (await promptsListResp.json()).result.prompts;
+  assert.equal(prompts.length, 3);
+  assert.deepEqual(
+    prompts.map((p) => p.name),
+    ["token_due_diligence", "safe_web_research", "repo_security_audit"]
+  );
+
+  const ddResp = await mcpPost({
+    jsonrpc: "2.0",
+    id: 10,
+    method: "prompts/get",
+    params: {
+      name: "token_due_diligence",
+      arguments: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+    },
+  });
+  const ddText = (await ddResp.json()).result.messages[0].content.text;
+  assert.match(ddText, /token_safety/);
+  assert.match(ddText, /evm_wallet/);
+  assert.match(ddText, /crypto_ohlcv/);
+  assert.match(ddText, /defi_yields/);
+  assert.match(ddText, /base/i);
+
+  const webResp = await mcpPost({
+    jsonrpc: "2.0",
+    id: 11,
+    method: "prompts/get",
+    params: {
+      name: "safe_web_research",
+      arguments: { url: "https://example.com" },
+    },
+  });
+  const webText = (await webResp.json()).result.messages[0].content.text;
+  assert.match(webText, /page_tables/);
+  assert.match(webText, /html_to_markdown/);
+  assert.match(webText, /site_audit/);
+  assert.match(webText, /prompt_guard/);
+
+  const repoResp = await mcpPost({
+    jsonrpc: "2.0",
+    id: 12,
+    method: "prompts/get",
+    params: {
+      name: "repo_security_audit",
+      arguments: { repo: "coinbase/x402", package_name: "@x402/fetch", ecosystem: "npm" },
+    },
+  });
+  const repoText = (await repoResp.json()).result.messages[0].content.text;
+  assert.match(repoText, /github_repo/);
+  assert.match(repoText, /package_audit/);
+  assert.match(repoText, /domain_intel/);
+  assert.match(repoText, /@x402\/fetch/);
+
+  const missingPromptArg = await mcpPost({
+    jsonrpc: "2.0",
+    id: 13,
+    method: "prompts/get",
+    params: { name: "safe_web_research", arguments: {} },
+  });
+  assert.equal((await missingPromptArg.json()).error?.code, -32602);
+
+  const unknownPrompt = await mcpPost({
+    jsonrpc: "2.0",
+    id: 14,
+    method: "prompts/get",
+    params: { name: "nonexistent_prompt", arguments: {} },
+  });
+  assert.equal((await unknownPrompt.json()).error?.code, -32602);
+
+  // 5. TDQS tool description clarity: all 20 tools state 2xx-only settlement & sibling tools disambiguate
+  const toolsListResp = await mcpPost({ jsonrpc: "2.0", id: 15, method: "tools/list", params: {} });
+  const tools = (await toolsListResp.json()).result.tools;
+  assert.equal(tools.length, 20);
+  for (const t of tools) {
+    assert.match(t.description, /Settled only on 2xx/i, `Tool ${t.name} missing 2xx-only settlement note`);
+  }
+  const byName = Object.fromEntries(tools.map((t) => [t.name, t.description]));
+  assert.match(byName.crypto_ohlcv, /crypto_primary/);
+  assert.match(byName.crypto_ohlcv, /crypto_orderbook/);
+  assert.match(byName.crypto_orderbook, /crypto_primary/);
+  assert.match(byName.crypto_orderbook, /crypto_ohlcv/);
+  assert.match(byName.defi_yields, /token_safety/);
+  assert.match(byName.github_repo, /package_audit/);
+
+  assert.equal(calls.length, 0, "All free MCP resources, prompts, DELETE, and SSE checks must make zero facilitator calls");
+});
+
+test("Rich zero-PII telemetry tracks status_counts, mcp_methods, payment_events, and onRequestMeta without leaking PII", async () => {
+  const env = createMockEnv();
+  let verifyMode = "ok";
+  let settleMode = "ok";
+
+  const { fetchImpl } = makeMockFacilitatorFetch();
+  const dynamicFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith("/verify") && verifyMode !== "ok") {
+      return new Response(
+        JSON.stringify({ isValid: false, invalidReason: verifyMode, payer: "0x1111111111111111111111111111111111111111" }),
+        { status: 400, headers: { "content-type": "application/json" } }
+      );
+    }
+    if (u.endsWith("/settle") && settleMode !== "ok") {
+      return new Response(
+        JSON.stringify({ success: false, errorReason: settleMode }),
+        { status: 400, headers: { "content-type": "application/json" } }
+      );
+    }
+    return fetchImpl(url, init);
+  };
+
+  const worker = createWorker({ fetchImpl: dynamicFetch });
+  const capturedMeta = [];
+  const callWithMeta = (req) =>
+    worker.fetch(req, env, {
+      onRequestMeta: (m) => capturedMeta.push(m),
+    });
+
+  // 1. Various status buckets: 200, 404, 405, 204, 202, 402
+  await callWithMeta(new Request(`${TEST_ORIGIN}/robots.txt`));
+  await callWithMeta(new Request(`${TEST_ORIGIN}/nonexistent-path`));
+  await callWithMeta(new Request(`${TEST_ORIGIN}/mcp`, { headers: { accept: "text/event-stream" } }));
+  await callWithMeta(new Request(`${TEST_ORIGIN}/mcp`, { method: "DELETE" }));
+  await callWithMeta(
+    new Request(`${TEST_ORIGIN}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    })
+  );
+  await callWithMeta(
+    new Request(`${TEST_ORIGIN}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/list" }),
+    })
+  );
+  await callWithMeta(
+    new Request(`${TEST_ORIGIN}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify([
+        { jsonrpc: "2.0", id: 2, method: "prompts/list" },
+        { jsonrpc: "2.0", id: 3, method: "ping" },
+      ]),
+    })
+  );
+  await callWithMeta(new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, { method: "POST" }));
+
+  // 2. Payment attempts: verify_failed -> settle_failed -> handler_error_unsettled (400) -> settled_200
+  verifyMode = "invalid_exact_evm_signature";
+  await callWithMeta(
+    new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "payment-signature": makeBaseV2PaymentHeader("10000") },
+      body: JSON.stringify({ csv: "a,b\n1,2\n" }),
+    })
+  );
+
+  verifyMode = "ok";
+  settleMode = "insufficient_funds";
+  await callWithMeta(
+    new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "payment-signature": makeBaseV2PaymentHeader("10000") },
+      body: JSON.stringify({ csv: "a,b\n1,2\n" }),
+    })
+  );
+
+  settleMode = "ok";
+  // Handler 400 -> unsettled (status bucket 4xx)
+  await callWithMeta(
+    new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "payment-signature": makeBaseV2PaymentHeader("10000") },
+      body: JSON.stringify({ csv: "   " }),
+    })
+  );
+
+  // Paid 200 settled via MCP tools/call
+  await callWithMeta(
+    new Request(`${TEST_ORIGIN}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: {
+          name: "csv_clean",
+          arguments: { csv: "a,b\n1,2\n" },
+          _meta: { "x402/payment": makeBaseV2PaymentHeader("10000") },
+        },
+      }),
+    })
+  );
+
+  const healthRes = await worker.fetch(new Request(`${TEST_ORIGIN}/health`), env);
+  const health = await healthRes.json();
+  const t = health.telemetry;
+
+  // Backward-compatible fields + new rich fields
+  assert.equal(t.status_counts["200"], 4); // robots.txt, resources/list, batch, tools/call
+  assert.equal(t.status_counts["202"], 1);
+  assert.equal(t.status_counts["204"], 1);
+  assert.equal(t.status_counts["402"], 3); // unpaid + verify_failed + settle_failed
+  assert.equal(t.status_counts["404"], 1);
+  assert.equal(t.status_counts["405"], 1);
+  assert.equal(t.status_counts["4xx"], 1); // empty csv 400
+
+  assert.equal(t.mcp_methods["notifications/initialized"], 1);
+  assert.equal(t.mcp_methods["resources/list"], 1);
+  assert.equal(t.mcp_methods["prompts/list"], 1);
+  assert.equal(t.mcp_methods["ping"], 1);
+  assert.equal(t.mcp_methods["tools/call"], 1);
+
+  assert.equal(t.payment_events.attempts, 4);
+  assert.equal(t.payment_events.verify_failed, 1);
+  assert.equal(t.payment_events.settle_failed, 1);
+  assert.equal(t.payment_events.settled_200, 1);
+  assert.equal(typeof t.payment_events.last_payment_attempt_at, "string");
+  assert.equal(t.payment_events.last_payment_error_reason, "insufficient_funds");
+
+  // Strict zero-PII verification
+  const serialized = JSON.stringify(t);
+  assert.ok(!serialized.includes("0x1111111111111111111111111111111111111111"), "Telemetry must never store payer addresses");
+  assert.ok(!serialized.includes("0xmocksignature"), "Telemetry must never store payment signatures");
+
+  // onRequestMeta captured mcp_method & payment_stage for server.mjs access logs
+  assert.ok(capturedMeta.some((m) => m.mcp_method === "resources/list"));
+  assert.ok(capturedMeta.some((m) => m.mcp_method === "batch:prompts/list,ping"));
+  assert.ok(capturedMeta.some((m) => m.payment_stage === "verify_failed"));
+  assert.ok(capturedMeta.some((m) => m.payment_stage === "settle_failed"));
+  assert.ok(capturedMeta.some((m) => m.payment_stage === "handler_error_unsettled"));
+  assert.ok(capturedMeta.some((m) => m.mcp_method === "tools/call" && m.payment_stage === "settled_200"));
+});
+
+test("package.json has zero runtime dependencies and server.json matches v1.6.0 MCP Registry constraints", () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(pkg.version, "1.6.0");
+  assert.equal(
+    pkg.dependencies === undefined || Object.keys(pkg.dependencies).length === 0,
+    true,
+    "package.json must have zero runtime dependencies"
+  );
+
+  const srv = JSON.parse(fs.readFileSync(new URL("../server.json", import.meta.url), "utf8"));
+  assert.equal(srv.version, "1.6.0");
+  assert.equal(typeof srv.description, "string");
+  assert.ok(
+    srv.description.length > 0 && srv.description.length <= 100,
+    `server.json description length (${srv.description.length}) must be <= 100 chars`
+  );
+  assert.equal(srv.remotes?.[0]?.type, "streamable-http");
+  assert.equal(srv.remotes?.[0]?.url, "https://x402-data-worker.onrender.com/mcp");
+});
+
+test("HEAD requests on /favicon.ico, /icon.svg, /favicon.svg, /robots.txt, /health, and / return 200 with image/text headers and empty body", async () => {
+  const { fetchImpl } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const icoHead = await worker.fetch(new Request(`${TEST_ORIGIN}/favicon.ico`, { method: "HEAD" }), env);
+  assert.equal(icoHead.status, 200);
+  assert.equal(icoHead.headers.get("content-type"), "image/x-icon");
+  assert.equal((await icoHead.arrayBuffer()).byteLength, 0);
+
+  const svgHead = await worker.fetch(new Request(`${TEST_ORIGIN}/icon.svg`, { method: "HEAD" }), env);
+  assert.equal(svgHead.status, 200);
+  assert.ok((svgHead.headers.get("content-type") || "").startsWith("image/svg+xml"));
+  assert.equal((await svgHead.arrayBuffer()).byteLength, 0);
+
+  const favSvgHead = await worker.fetch(new Request(`${TEST_ORIGIN}/favicon.svg`, { method: "HEAD" }), env);
+  assert.equal(favSvgHead.status, 200);
+  assert.ok((favSvgHead.headers.get("content-type") || "").startsWith("image/svg+xml"));
+
+  const robotsHead = await worker.fetch(new Request(`${TEST_ORIGIN}/robots.txt`, { method: "HEAD" }), env);
+  assert.equal(robotsHead.status, 200);
+  assert.equal((await robotsHead.arrayBuffer()).byteLength, 0);
+
+  const healthHead = await worker.fetch(new Request(`${TEST_ORIGIN}/health`, { method: "HEAD" }), env);
+  assert.equal(healthHead.status, 200);
+  assert.equal((await healthHead.arrayBuffer()).byteLength, 0);
 });

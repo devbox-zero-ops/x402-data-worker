@@ -1,8 +1,8 @@
 # x402 Data & Web Extraction API (`x402-data-worker`)
 
-[![mcptry](https://mcptry.com/badge/io.github.devbox-zero-ops/x402-data-worker)](https://mcptry.com/servers/io.github.devbox-zero-ops/x402-data-worker)
+[![mcptry](https://mcptry.com/badge/io.github.devbox-zero-ops/x402-data-worker)](https://mcptry.com/servers/io.github.devbox-zero-ops/x402-data-worker) *(mcptry Security A verified)*
 
-Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API + native **Streamable HTTP MCP Server** (`v1.5.0`, 20 paid USDC routes + free `GET /llms.txt`, `GET /.well-known/mcp.json`, & `GET/POST /mcp`, 26 OpenAPI paths) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, DeFiLlama yield rankings, multi-chain EVM & Solana wallet balances, multi-chain token safety (DexScreener + GoPlus/RugCheck), npm/PyPI OSV supply-chain package audits, live x402 endpoint compliance probing, YouTube transcripts, DNS/SPF/DMARC domain intel, and GitHub repo analytics. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
+Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API + full **Streamable HTTP MCP Server** (`v1.6.0`, 20 paid USDC tools + 3 free MCP Resources + 3 workflow Prompts + free `GET /llms.txt`, `GET /robots.txt`, `GET /.well-known/mcp.json`, & `GET/POST/DELETE /mcp`, 27 OpenAPI paths) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, DeFiLlama yield rankings, multi-chain EVM & Solana wallet balances, multi-chain token safety (DexScreener + GoPlus/RugCheck), npm/PyPI OSV supply-chain package audits, live x402 endpoint compliance probing, YouTube transcripts, DNS/SPF/DMARC domain intel, and GitHub repo analytics. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
 
 Live Production Origin: **`https://x402-data-worker.onrender.com`** · Indexed on **`x402scan.com`** & **`402directory.com`**.
 
@@ -25,10 +25,12 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 | `GET` | `/.well-known/x402` | Standard machine-readable x402 Bazaar / `x402scan.com` discovery manifest |
 | `GET` | `/.well-known/mcp.json` | Standard machine-readable MCP server discovery manifest (`streamable-http`, x402 auth, 20 tools) |
 | `GET` | `/favicon.ico` | Binary 16x16 32-bit RGBA ICO (`image/x-icon`; vector SVG remains at `/icon.svg`) |
-| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `info["x-guidance"]`, `x-payment-info` (`pricingMode: "fixed"`), contact info, and JSON schemas (26/26 paths) |
+| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `info["x-guidance"]`, `x-agentcash-guidance`, `@agentcash/discovery` v1 `x-payment-info` (`price.mode: "fixed"`, `protocols: [{ x402: {} }]`), `security: []` (zero API keys), and JSON schemas (27/27 paths) |
 | `GET` | `/llms.txt` | Standard `llmstxt.org` concise plain-text AI-agent catalog with pricing, schemas, and `curl` examples |
-| `GET` | `/mcp` | Streamable HTTP MCP server info, 20-tool catalog summary, and ready-to-paste `claude_desktop_config` snippet |
-| `POST` | `/mcp` | Native Streamable HTTP MCP JSON-RPC 2.0 server (`initialize`, `ping`, `tools/list` free; `tools/call` settles via x402 USDC) |
+| `GET` | `/robots.txt` | Crawler policy allowing all bots (`User-agent: * / Allow: /`) with machine-readable discovery links |
+| `GET` | `/mcp` | Streamable HTTP MCP server info, 20 tools + 3 resources + 3 prompts summary, and `claude_desktop_config` snippet (returns `405` on SSE-only `Accept: text/event-stream`) |
+| `POST` | `/mcp` | Native Streamable HTTP MCP JSON-RPC 2.0 server (`initialize`, `ping`, `tools/list`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get` free; `tools/call` settles via x402 USDC) |
+| `DELETE` | `/mcp` | Stateless MCP Streamable HTTP session termination (`204 No Content`) |
 
 ### Paid Pay-Per-Call (`HTTP 402` when unpaid)
 | Method | Path | Price | Atomic USDC | Capabilities |
@@ -56,7 +58,7 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 
 ## MCP Client Setup (`mcpServers`)
 
-All 20 paid endpoints are natively exposed over **MCP Streamable HTTP** (`protocolVersion: "2025-03-26"`, backwards-compatible with `"2024-11-05"`) at `https://x402-data-worker.onrender.com/mcp` (manifest at `https://x402-data-worker.onrender.com/.well-known/mcp.json`) with **zero runtime dependencies**. Discovery (`GET /mcp`, `GET /.well-known/mcp.json`, `initialize`, `notifications/initialized`, `ping`, `tools/list`) is 100% free; paid `tools/call` executions support both **`@x402/mcp`** (`params._meta["x402/payment"]`) and standard HTTP headers (`PAYMENT-SIGNATURE` / `X-PAYMENT`).
+All 20 paid endpoints are natively exposed over **MCP Streamable HTTP** (`protocolVersion: "2025-03-26"`, backwards-compatible with `"2024-11-05"`) at `https://x402-data-worker.onrender.com/mcp` (manifest at `https://x402-data-worker.onrender.com/.well-known/mcp.json`) with **zero runtime dependencies**, alongside **3 free MCP Resources** (`x402://service/llms.txt`, `x402://service/openapi.json`, `x402://service/catalog`) and **3 free workflow Prompts** (`token_due_diligence`, `safe_web_research`, `repo_security_audit`). Discovery (`GET /mcp`, `GET /.well-known/mcp.json`, `initialize`, `notifications/initialized`, `ping`, `tools/list`, `resources/*`, `prompts/*`, `DELETE /mcp`) is 100% free; paid `tools/call` executions support both **`@x402/mcp`** (`params._meta["x402/payment"]`) and standard HTTP headers (`PAYMENT-SIGNATURE` / `X-PAYMENT`) and settle only on HTTP 2xx.
 
 Add to Claude Desktop, Cursor, Antigravity, or Codex (`mcpServers`):
 

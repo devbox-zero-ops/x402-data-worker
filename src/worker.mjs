@@ -11,6 +11,7 @@ import {
   handleDirectory,
   handleHealth,
   handleLlmsTxt,
+  handleRobotsTxt,
 } from "./discovery.mjs";
 import { fetchDomainIntel } from "./domain-intel.mjs";
 import { fetchEvmWallet } from "./evm-wallet.mjs";
@@ -18,14 +19,14 @@ import { FAVICON_ICO_BYTES, FAVICON_SVG } from "./favicon.mjs";
 import { fetchGitHubRepo } from "./github-repo.mjs";
 import { extractDocument, extractPromptScanText } from "./html-extract.mjs";
 import { normalizeJsonPayload } from "./json-normalize.mjs";
-import { handleMcpGet, handleMcpPost, handleWellKnownMcp } from "./mcp.mjs";
+import { DEFAULT_PROTOCOL_VERSION, handleMcpGet, handleMcpPost, handleWellKnownMcp } from "./mcp.mjs";
 import { fetchPackageAudit } from "./package-audit.mjs";
 import { scanPromptGuard, summarizePromptGuard } from "./prompt-guard.mjs";
 import { parseFeed } from "./rss-parse.mjs";
 import { auditSite } from "./site-audit.mjs";
 import { fetchSolanaWallet } from "./solana-wallet.mjs";
 import { safeFetchHtml, SsrfBlockedError } from "./ssrf.mjs";
-import { createTelemetry } from "./telemetry.mjs";
+import { createTelemetry, sanitizeMcpMethod } from "./telemetry.mjs";
 import { fetchTokenSafety } from "./token-safety.mjs";
 import { extractUrlMeta } from "./url-meta.mjs";
 import { probeX402Endpoint } from "./x402-probe.mjs";
@@ -858,7 +859,7 @@ async function handleX402Probe(request, config, fetchImpl) {
   }
 }
 
-function executePaidRoute(paidRoute, request, { origin, config, activeFetch }) {
+function executePaidRoute(paidRoute, request, { origin, config, activeFetch, onPaymentEvent = null }) {
   const resourceUrl = `${origin}${paidRoute.path}`;
   return withX402Payment({
     request,
@@ -866,6 +867,7 @@ function executePaidRoute(paidRoute, request, { origin, config, activeFetch }) {
     resourceUrl,
     config,
     fetchImpl: activeFetch,
+    onPaymentEvent,
     handler: async () => {
       if (paidRoute.id === "csv-clean") {
         return handleCsvClean(request, config);
@@ -935,14 +937,22 @@ function executePaidRoute(paidRoute, request, { origin, config, activeFetch }) {
 export function createWorker({ fetchImpl, telemetry } = {}) {
   const stats = telemetry || createTelemetry();
 
-  async function dispatch(request, { activeFetch, config, method, pathname, origin, mcpMeta }) {
+  async function dispatch(request, { activeFetch, config, method, pathname, origin, mcpMeta, paymentMeta }) {
+    const onPaymentEvent = (evt) => {
+      stats.recordPaymentEvent(evt);
+      if (evt?.stage) {
+        paymentMeta.lastStage = evt.stage;
+      }
+    };
+
     // Free Discovery Endpoints
-    if (method === "GET" && pathname === "/") {
-      return handleDirectory(request, config, activeFetch);
+    if ((method === "GET" || method === "HEAD") && pathname === "/") {
+      const res = await handleDirectory(request, config, activeFetch);
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
     }
 
-    if (method === "GET" && pathname === "/favicon.ico") {
-      return new Response(FAVICON_ICO_BYTES, {
+    if ((method === "GET" || method === "HEAD") && pathname === "/favicon.ico") {
+      return new Response(method === "HEAD" ? null : FAVICON_ICO_BYTES, {
         status: 200,
         headers: {
           ...CORS_HEADERS,
@@ -953,19 +963,21 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
       });
     }
 
-    if (method === "GET" && pathname === "/icon.svg") {
-      return new Response(FAVICON_SVG, {
+    if ((method === "GET" || method === "HEAD") && (pathname === "/icon.svg" || pathname === "/favicon.svg")) {
+      return new Response(method === "HEAD" ? null : FAVICON_SVG, {
         status: 200,
         headers: {
           ...CORS_HEADERS,
           "content-type": "image/svg+xml; charset=utf-8",
+          "content-length": String(new TextEncoder().encode(FAVICON_SVG).byteLength),
           "cache-control": "public, max-age=86400",
         },
       });
     }
 
-    if (method === "GET" && pathname === "/health") {
-      return handleHealth(config, activeFetch, stats);
+    if ((method === "GET" || method === "HEAD") && pathname === "/health") {
+      const res = await handleHealth(config, activeFetch, stats);
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
     }
 
     if (method === "GET" && (pathname === "/.well-known/x402" || pathname === "/.well-known/x402.json")) {
@@ -990,17 +1002,40 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
       return handleLlmsTxt(request, config, activeFetch);
     }
 
+    if ((method === "GET" || method === "HEAD") && pathname === "/robots.txt") {
+      const res = handleRobotsTxt(request, config);
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+    }
+
     // Native Streamable HTTP MCP Server Endpoint
     if (pathname === "/mcp") {
       if (method === "GET") {
         return handleMcpGet(request, config);
       }
+      if (method === "DELETE") {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            ...CORS_HEADERS,
+            "mcp-protocol-version": DEFAULT_PROTOCOL_VERSION,
+          },
+        });
+      }
       if (method === "POST") {
         return handleMcpPost(request, {
           origin,
           config,
+          fetchImpl: activeFetch,
+          onMcpMethod: (rpcMethod) => {
+            mcpMeta.methods.push(rpcMethod);
+          },
           executePaidRoute: async (route, syntheticReq) => {
-            const res = await executePaidRoute(route, syntheticReq, { origin, config, activeFetch });
+            const res = await executePaidRoute(route, syntheticReq, {
+              origin,
+              config,
+              activeFetch,
+              onPaymentEvent,
+            });
             if (res.status === 402) mcpMeta.challenged = true;
             if (
               res.status >= 200 &&
@@ -1016,18 +1051,23 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
       return jsonResponse(
         {
           error: `Method ${method} not allowed on /mcp.`,
-          allowed_methods: ["GET", "POST", "OPTIONS"],
-          hint: `Use POST ${origin}/mcp for MCP Streamable HTTP JSON-RPC 2.0 or GET ${origin}/mcp for server info.`,
+          allowed_methods: ["GET", "POST", "DELETE", "OPTIONS"],
+          hint: `Use POST ${origin}/mcp for MCP Streamable HTTP JSON-RPC 2.0, DELETE ${origin}/mcp to close a stateless session, or GET ${origin}/mcp for server info.`,
         },
         405,
-        { allow: "GET, POST, OPTIONS" }
+        { allow: "GET, POST, DELETE, OPTIONS" }
       );
     }
 
     // Paid x402 Endpoints
     const paidRoute = findPaidRoute(method, pathname);
     if (paidRoute) {
-      return executePaidRoute(paidRoute, request, { origin, config, activeFetch });
+      return executePaidRoute(paidRoute, request, {
+        origin,
+        config,
+        activeFetch,
+        onPaymentEvent,
+      });
     }
 
     // Helpful 405 when method mismatches a known paid route
@@ -1057,8 +1097,10 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
           "GET /.well-known/mcp.json",
           "GET /openapi.json",
           "GET /llms.txt",
+          "GET /robots.txt",
           "GET /mcp",
           "POST /mcp",
+          "DELETE /mcp",
           "POST /api/v1/csv-clean",
           "GET /api/v1/page-tables?url=...",
           "POST /api/v1/html-to-markdown",
@@ -1100,7 +1142,8 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
       const url = new URL(request.url);
       const pathname = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
       const origin = getOrigin(request, config);
-      const mcpMeta = { settled: false, challenged: false };
+      const mcpMeta = { settled: false, challenged: false, methods: [] };
+      const paymentMeta = { lastStage: null };
 
       const response = await dispatch(request, {
         activeFetch,
@@ -1109,6 +1152,7 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
         pathname,
         origin,
         mcpMeta,
+        paymentMeta,
       });
 
       const isKeepAlive =
@@ -1128,7 +1172,24 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
         isMcp: pathname === "/mcp",
         isKeepAlive,
         latencyMs: Date.now() - startedAt,
+        mcpMethods: mcpMeta.methods,
       });
+
+      if (typeof _ctx?.onRequestMeta === "function") {
+        const cleanMethods = mcpMeta.methods
+          .map((m) => sanitizeMcpMethod(m))
+          .filter(Boolean);
+        const mcpMethodSummary =
+          cleanMethods.length === 0
+            ? null
+            : cleanMethods.length === 1
+              ? cleanMethods[0]
+              : `batch:${cleanMethods.slice(0, 5).join(",")}`;
+        _ctx.onRequestMeta({
+          mcp_method: mcpMethodSummary,
+          payment_stage: paymentMeta.lastStage,
+        });
+      }
 
       return response;
     },

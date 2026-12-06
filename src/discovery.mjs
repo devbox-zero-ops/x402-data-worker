@@ -44,6 +44,7 @@ export function buildWellKnownX402(origin, config, solanaFeePayer) {
       description: config.serviceDescription,
       openapi: `${origin}/openapi.json`,
       llms_txt: `${origin}/llms.txt`,
+      robots_txt: `${origin}/robots.txt`,
       mcp: `${origin}/mcp`,
       well_known_mcp: `${origin}/.well-known/mcp.json`,
       health: `${origin}/health`,
@@ -66,11 +67,13 @@ export function buildWellKnownX402(origin, config, solanaFeePayer) {
 
 export function buildOpenApiSpec(origin, config, solanaFeePayer) {
   const paymentExtension = (route) => ({
-    protocols: ["x402"],
+    price: {
+      mode: "fixed",
+      currency: "USD",
+      amount: route.priceUsd,
+    },
+    protocols: [{ x402: {} }],
     x402Version: 2,
-    pricingMode: "fixed",
-    price: route.priceUsd,
-    currency: "USDC",
     amountAtomic: route.amountAtomic,
     facilitator: config.facilitatorUrl,
     accepts: buildAcceptsV2(route, config, solanaFeePayer),
@@ -117,15 +120,8 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
       },
     },
     servers: [{ url: origin }],
-    components: {
-      securitySchemes: {
-        x402Payment: {
-          type: "apiKey",
-          in: "header",
-          name: "PAYMENT-SIGNATURE",
-          description: "Base64-encoded x402 v2 payment authorization payload (PayAI Facilitator; Base USDC or Solana USDC).",
-        },
-      },
+    "x-agentcash-guidance": {
+      llmsTxtUrl: `${origin}/llms.txt`,
     },
     tags: [
       { name: "discovery", description: "Free health, directory, and x402 Bazaar manifests" },
@@ -230,12 +226,30 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           },
         },
       },
+      "/robots.txt": {
+        get: {
+          operationId: "getRobotsTxt",
+          summary: "Crawler policy allowing all agents and referencing discovery manifests",
+          tags: ["discovery"],
+          security: [],
+          responses: {
+            "200": {
+              description: "Plain-text robots.txt policy with discovery links",
+              content: {
+                "text/plain": {
+                  schema: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+      },
       "/mcp": {
         get: {
           operationId: "getMcpInfo",
-          summary: "MCP Streamable HTTP server info, tool catalog summary, and client setup snippet",
+          summary: "MCP Streamable HTTP server info, tool/resource/prompt catalog summary, and client setup snippet",
           description:
-            `Returns Streamable HTTP Model Context Protocol (MCP) server metadata, supported protocol versions, list of all ${PAID_ROUTES.length} x402-monetized tools, and a ready-to-paste claude_desktop_config mcpServers snippet.`,
+            `Returns Streamable HTTP Model Context Protocol (MCP) server metadata, supported protocol versions, list of all ${PAID_ROUTES.length} x402-monetized tools plus free resources/prompts, and a ready-to-paste claude_desktop_config mcpServers snippet. Returns 405 Method Not Allowed (Allow: POST, OPTIONS) when Accept explicitly requests only text/event-stream.`,
           tags: ["discovery", "mcp"],
           security: [],
           responses: {
@@ -247,13 +261,16 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
                 },
               },
             },
+            "405": {
+              description: "Method Not Allowed when Accept explicitly requests only text/event-stream",
+            },
           },
         },
         post: {
           operationId: "postMcpJsonRpc",
-          summary: `Native Streamable HTTP MCP JSON-RPC 2.0 server (${PAID_ROUTES.length} x402 USDC tools)`,
+          summary: `Native Streamable HTTP MCP JSON-RPC 2.0 server (${PAID_ROUTES.length} x402 USDC tools, 3 free resources, 3 free prompts)`,
           description:
-            "Stateless MCP Streamable HTTP JSON-RPC 2.0 endpoint (protocolVersion 2025-03-26 with 2024-11-05 negotiation). Discovery methods (initialize, notifications/initialized, ping, tools/list) are 100% free. Paid tools/call executions handle x402 Base/Solana USDC settlement in-band via params._meta['x402/payment'] (@x402/mcp) or HTTP PAYMENT-SIGNATURE / X-PAYMENT headers.",
+            "Stateless MCP Streamable HTTP JSON-RPC 2.0 endpoint (protocolVersion 2025-03-26 with 2024-11-05 negotiation). Discovery methods (initialize, notifications/initialized, ping, tools/list, resources/list, resources/read, resources/templates/list, prompts/list, prompts/get) are 100% free. Paid tools/call executions handle x402 Base/Solana USDC settlement in-band via params._meta['x402/payment'] (@x402/mcp) or HTTP PAYMENT-SIGNATURE / X-PAYMENT headers.",
           tags: ["discovery", "mcp"],
           security: [],
           requestBody: {
@@ -268,7 +285,18 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
                     id: { description: "JSON-RPC request identifier (omit for notifications)" },
                     method: {
                       type: "string",
-                      enum: ["initialize", "notifications/initialized", "ping", "tools/list", "tools/call"],
+                      enum: [
+                        "initialize",
+                        "notifications/initialized",
+                        "ping",
+                        "tools/list",
+                        "tools/call",
+                        "resources/list",
+                        "resources/read",
+                        "resources/templates/list",
+                        "prompts/list",
+                        "prompts/get",
+                      ],
                     },
                     params: { type: "object" },
                   },
@@ -299,6 +327,17 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
             },
           },
         },
+        delete: {
+          operationId: "deleteMcpSession",
+          summary: "Stateless MCP Streamable HTTP session termination",
+          tags: ["discovery", "mcp"],
+          security: [],
+          responses: {
+            "204": {
+              description: "No Content (stateless MCP session terminated)",
+            },
+          },
+        },
       },
       "/api/v1/csv-clean": {
         post: {
@@ -306,7 +345,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: csvRoute.summary,
           description: csvRoute.description,
           tags: csvRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(csvRoute),
           requestBody: {
             required: true,
@@ -365,7 +404,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: pageRoute.summary,
           description: pageRoute.description,
           tags: pageRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(pageRoute),
           parameters: [
             {
@@ -416,7 +455,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: mdRoute.summary,
           description: mdRoute.description,
           tags: mdRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(mdRoute),
           requestBody: {
             required: true,
@@ -483,7 +522,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: metaRoute.summary,
           description: metaRoute.description,
           tags: metaRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(metaRoute),
           parameters: [
             {
@@ -516,7 +555,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: jsonRoute.summary,
           description: jsonRoute.description,
           tags: jsonRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(jsonRoute),
           requestBody: {
             required: true,
@@ -562,7 +601,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: rssRoute.summary,
           description: rssRoute.description,
           tags: rssRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(rssRoute),
           parameters: [
             {
@@ -603,7 +642,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: cryptoRoute.summary,
           description: cryptoRoute.description,
           tags: cryptoRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(cryptoRoute),
           parameters: [
             {
@@ -637,7 +676,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: ohlcvRoute.summary,
           description: ohlcvRoute.description,
           tags: ohlcvRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(ohlcvRoute),
           parameters: [
             {
@@ -687,7 +726,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: orderbookRoute.summary,
           description: orderbookRoute.description,
           tags: orderbookRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(orderbookRoute),
           parameters: [
             {
@@ -737,7 +776,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: yieldsRoute.summary,
           description: yieldsRoute.description,
           tags: yieldsRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(yieldsRoute),
           parameters: [
             {
@@ -802,7 +841,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: guardRoute.summary,
           description: guardRoute.description,
           tags: guardRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(guardRoute),
           requestBody: {
             required: true,
@@ -856,7 +895,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: auditRoute.summary,
           description: auditRoute.description,
           tags: auditRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(auditRoute),
           parameters: [
             {
@@ -889,7 +928,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: evmWalletRoute.summary,
           description: evmWalletRoute.description,
           tags: evmWalletRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(evmWalletRoute),
           parameters: [
             {
@@ -934,7 +973,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: solanaWalletRoute.summary,
           description: solanaWalletRoute.description,
           tags: solanaWalletRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(solanaWalletRoute),
           parameters: [
             {
@@ -967,7 +1006,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: youtubeRoute.summary,
           description: youtubeRoute.description,
           tags: youtubeRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(youtubeRoute),
           parameters: [
             {
@@ -1017,7 +1056,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: domainIntelRoute.summary,
           description: domainIntelRoute.description,
           tags: domainIntelRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(domainIntelRoute),
           parameters: [
             {
@@ -1051,7 +1090,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: githubRepoRoute.summary,
           description: githubRepoRoute.description,
           tags: githubRepoRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(githubRepoRoute),
           parameters: [
             {
@@ -1085,7 +1124,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: tokenSafetyRoute.summary,
           description: tokenSafetyRoute.description,
           tags: tokenSafetyRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(tokenSafetyRoute),
           parameters: [
             {
@@ -1131,7 +1170,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: packageAuditRoute.summary,
           description: packageAuditRoute.description,
           tags: packageAuditRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(packageAuditRoute),
           parameters: [
             {
@@ -1181,7 +1220,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           summary: x402ProbeRoute.summary,
           description: x402ProbeRoute.description,
           tags: x402ProbeRoute.tags,
-          security: [{ x402Payment: [] }],
+          security: [],
           "x-payment-info": paymentExtension(x402ProbeRoute),
           parameters: [
             {
@@ -1370,6 +1409,7 @@ function renderDirectoryHtml(origin, config, solanaFeePayer) {
       <a href="/.well-known/mcp.json">/.well-known/mcp.json</a>
       <a href="/openapi.json">/openapi.json</a>
       <a href="/llms.txt">/llms.txt</a>
+      <a href="/robots.txt">/robots.txt</a>
       <a href="/mcp">/mcp</a>
       <a href="/health">/health</a>
       <a href="/?format=json">JSON Directory</a>
@@ -1444,6 +1484,7 @@ export async function handleDirectory(request, config, fetchImpl = fetch) {
       well_known_mcp: `${origin}/.well-known/mcp.json`,
       openapi: `${origin}/openapi.json`,
       llms_txt: `${origin}/llms.txt`,
+      robots_txt: `${origin}/robots.txt`,
       mcp: `${origin}/mcp`,
       health: `${origin}/health`,
     },
@@ -1574,11 +1615,12 @@ export function buildLlmsTxt(origin, config, solanaFeePayer) {
     "## Free Discovery & Machine-Readable Specs",
     "",
     `- [API Directory (HTML & JSON)](${origin}/): Human & machine catalog (\`${origin}/?format=json\`)`,
-    `- [OpenAPI 3.1.0 Spec](${origin}/openapi.json): Full schema for all ${PAID_ROUTES.length + 6} routes with \`info["x-guidance"]\`, \`x-payment-info\`, and \`security: []\` on free routes`,
+    `- [OpenAPI 3.1.0 Spec](${origin}/openapi.json): Full schema for all ${PAID_ROUTES.length + 7} routes with \`info["x-guidance"]\`, \`x-agentcash-guidance\`, \`x-payment-info\`, and \`security: []\` (zero API keys)`,
     `- [x402 Bazaar Manifest](${origin}/.well-known/x402): Standard x402 discovery manifest with per-route accepts & Bazaar schemas`,
     `- [MCP Discovery Manifest](${origin}/.well-known/mcp.json): Standard machine-readable MCP server discovery manifest advertising transport, x402 auth, and all ${PAID_ROUTES.length} tools`,
-    `- [MCP Streamable HTTP Server](${origin}/mcp): Native JSON-RPC 2.0 MCP endpoint (\`POST /mcp\`, info at \`GET /mcp\`) exposing all ${PAID_ROUTES.length} paid tools (free \`initialize\` & \`tools/list\`; x402 USDC via \`params._meta["x402/payment"]\` or \`PAYMENT-SIGNATURE\` header)`,
+    `- [MCP Streamable HTTP Server](${origin}/mcp): Native JSON-RPC 2.0 MCP endpoint (\`POST /mcp\`, info at \`GET /mcp\`, stateless \`DELETE /mcp\`) exposing all ${PAID_ROUTES.length} paid tools plus 3 free MCP resources and 3 workflow prompts (free \`initialize\`, \`tools/list\`, \`resources/*\`, \`prompts/*\`; x402 USDC via \`params._meta["x402/payment"]\` or \`PAYMENT-SIGNATURE\` header)`,
     `- [Health Check](${origin}/health): Live service health, PayAI Facilitator connectivity check, and zero-PII traffic telemetry`,
+    `- [Robots Policy](${origin}/robots.txt): Crawler policy allowing all bots and linking machine-readable discovery endpoints`,
     `- [LLMs Catalog](${origin}/llms.txt): This concise llmstxt.org document`,
     "",
     `## Paid Endpoints (${PAID_ROUTES.length} USDC Pay-Per-Call Routes)`,
@@ -1610,6 +1652,33 @@ export async function handleLlmsTxt(request, config, fetchImpl = fetch) {
       ...CORS_HEADERS,
       "content-type": "text/plain; charset=utf-8",
       "cache-control": "public, max-age=60",
+    },
+  });
+}
+
+export function buildRobotsTxt(origin) {
+  return [
+    "# x402 Data & Web Extraction API — AI Agent & Crawler Discovery",
+    `# LLMs Catalog: ${origin}/llms.txt`,
+    `# OpenAPI Spec: ${origin}/openapi.json`,
+    `# x402 Bazaar Manifest: ${origin}/.well-known/x402`,
+    `# MCP Discovery Manifest: ${origin}/.well-known/mcp.json`,
+    `# MCP Streamable HTTP Endpoint: ${origin}/mcp`,
+    "",
+    "User-agent: *",
+    "Allow: /",
+    "",
+  ].join("\n");
+}
+
+export function handleRobotsTxt(request, config) {
+  const origin = getOrigin(request, config);
+  return new Response(buildRobotsTxt(origin), {
+    status: 200,
+    headers: {
+      ...CORS_HEADERS,
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "public, max-age=3600",
     },
   });
 }

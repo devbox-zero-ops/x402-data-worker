@@ -42,7 +42,15 @@ const server = http.createServer(async (req, res) => {
       body,
     });
 
-    const webResponse = await worker.fetch(webRequest, process.env);
+    const requestMeta = { mcp_method: null, payment_stage: null };
+    const webResponse = await worker.fetch(webRequest, process.env, {
+      onRequestMeta: (meta) => {
+        if (meta && typeof meta === "object") {
+          if (meta.mcp_method) requestMeta.mcp_method = meta.mcp_method;
+          if (meta.payment_stage) requestMeta.payment_stage = meta.payment_stage;
+        }
+      },
+    });
 
     res.statusCode = webResponse.status;
     webResponse.headers.forEach((value, key) => {
@@ -53,16 +61,22 @@ const server = http.createServer(async (req, res) => {
     res.end(Buffer.from(ab));
 
     if (pathname !== "/health") {
-      console.log(
-        JSON.stringify({
-          ts: new Date().toISOString(),
-          method,
-          path: pathname,
-          status: webResponse.status,
-          ms: Date.now() - startedAt,
-          has_payment: hasPayment,
-        })
-      );
+      const effectiveHasPayment = hasPayment || Boolean(requestMeta.payment_stage);
+      const logEntry = {
+        ts: new Date().toISOString(),
+        method,
+        path: pathname,
+        status: webResponse.status,
+        ms: Date.now() - startedAt,
+        has_payment: effectiveHasPayment,
+      };
+      if (pathname === "/mcp" && method === "POST" && requestMeta.mcp_method) {
+        logEntry.mcp_method = requestMeta.mcp_method;
+      }
+      if (effectiveHasPayment) {
+        logEntry.payment_stage = requestMeta.payment_stage || "not_required";
+      }
+      console.log(JSON.stringify(logEntry));
     }
   } catch (err) {
     res.statusCode = 500;

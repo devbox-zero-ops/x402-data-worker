@@ -9,11 +9,11 @@ const feePayerCache = {
 
 export const CORS_HEADERS = Object.freeze({
   "access-control-allow-origin": "*",
-  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
   "access-control-allow-headers":
     "Content-Type, Accept, X-PAYMENT, PAYMENT-SIGNATURE, X-X402-VERSION, Authorization, MCP-Protocol-Version, Mcp-Session-Id",
   "access-control-expose-headers":
-    "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Mcp-Session-Id",
+    "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Mcp-Session-Id, MCP-Protocol-Version",
 });
 
 export function encodeBase64Json(obj) {
@@ -114,6 +114,8 @@ export function clearFeePayerCache() {
 /**
  * Builds canonical x402 v2 payment requirements matching live PayAI Facilitator (`amount`, CAIP-2 networks).
  * Note: Live PayAI Facilitator strictly rejects `maxAmountRequired` inside x402Version 2 requirements.
+ * Verified live against PayAI /supported & /verify: Base Circle USDC uses native EIP-3009
+ * (`extra: { name: "USD Coin", version: "2" }`) without requiring Permit2 / eip2612GasSponsoring extra fields.
  */
 export function buildAcceptsV2(route, config, solanaFeePayer) {
   return [
@@ -367,6 +369,7 @@ export async function withX402Payment({
   config,
   fetchImpl = fetch,
   handler,
+  onPaymentEvent = null,
 }) {
   const solanaFeePayer = await resolveSolanaFeePayer(config, fetchImpl);
   const paymentHeader =
@@ -386,6 +389,7 @@ export async function withX402Payment({
   try {
     paymentPayload = decodeBase64Json(paymentHeader);
   } catch (err) {
+    onPaymentEvent?.({ stage: "verify_failed", errorReason: "invalid_payment_header" });
     return createPaymentRequiredResponse({
       route,
       resourceUrl,
@@ -405,6 +409,7 @@ export async function withX402Payment({
     solanaFeePayer
   );
   if (matched.error) {
+    onPaymentEvent?.({ stage: "verify_failed", errorReason: "requirement_mismatch" });
     return createPaymentRequiredResponse({
       route,
       resourceUrl,
@@ -431,6 +436,9 @@ export async function withX402Payment({
   );
 
   if (!verifyRes.ok || verifyRes.data?.isValid !== true) {
+    const verifyReason =
+      verifyRes.data?.invalidReason || verifyRes.data?.errorReason || "invalid_payment";
+    onPaymentEvent?.({ stage: "verify_failed", errorReason: verifyReason });
     return createPaymentRequiredResponse({
       route,
       resourceUrl,
@@ -445,7 +453,7 @@ export async function withX402Payment({
       details: {
         stage: "verify",
         facilitatorStatus: verifyRes.status,
-        invalidReason: verifyRes.data?.invalidReason || verifyRes.data?.errorReason || "invalid_payment",
+        invalidReason: verifyReason,
       },
     });
   }
@@ -459,6 +467,7 @@ export async function withX402Payment({
 
   // Never settle/charge the agent if handler returned a 4xx/5xx error
   if (!handlerResponse || handlerResponse.status < 200 || handlerResponse.status >= 300) {
+    onPaymentEvent?.({ stage: "handler_error_unsettled", errorReason: null });
     return handlerResponse;
   }
 
@@ -471,6 +480,8 @@ export async function withX402Payment({
   );
 
   if (!settleRes.ok || settleRes.data?.success !== true) {
+    const settleReason = settleRes.data?.errorReason || "settlement_failed";
+    onPaymentEvent?.({ stage: "settle_failed", errorReason: settleReason });
     return createPaymentRequiredResponse({
       route,
       resourceUrl,
@@ -484,10 +495,12 @@ export async function withX402Payment({
       details: {
         stage: "settle",
         facilitatorStatus: settleRes.status,
-        errorReason: settleRes.data?.errorReason || "settlement_failed",
+        errorReason: settleReason,
       },
     });
   }
+
+  onPaymentEvent?.({ stage: "settled_200", errorReason: null });
 
   const settlementReceipt = {
     success: true,
