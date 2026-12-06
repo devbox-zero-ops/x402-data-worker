@@ -1,6 +1,10 @@
 import { PAID_ROUTES, SERVICE_VERSION } from "./config.mjs";
 import { buildAcceptsV2, CORS_HEADERS, resolveSolanaFeePayer } from "./x402.mjs";
 
+export const GLAMA_CONNECTOR_URL = "https://glama.ai/mcp/connectors/io.github.devbox-zero-ops/x402-data-worker";
+export const GLAMA_CONNECTOR_BADGE_URL =
+  "https://glama.ai/mcp/connectors/io.github.devbox-zero-ops/x402-data-worker/badges/score.svg";
+
 export function getOrigin(request, config) {
   if (config.publicOrigin) return config.publicOrigin;
   try {
@@ -1404,6 +1408,7 @@ function renderDirectoryHtml(origin, config, solanaFeePayer) {
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="icon" href="/favicon.ico" type="image/x-icon" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/logo.png" />
   <title>${config.serviceName}</title>
   <style>
     :root { color-scheme: dark; --bg: #0b1020; --card: #121a30; --border: #233055; --text: #e6ecff; --muted: #9aa7cc; --accent: #5eead4; --blue: #60a5fa; }
@@ -1453,7 +1458,23 @@ function renderDirectoryHtml(origin, config, solanaFeePayer) {
       <a href="/mcp">/mcp</a>
       <a href="/health">/health</a>
       <a href="/?format=json">JSON Directory</a>
+      <a href="${GLAMA_CONNECTOR_URL}" rel="noopener noreferrer">Glama MCP Connector</a>
+      <a href="https://github.com/devbox-zero-ops/x402-data-worker" rel="noopener noreferrer">GitHub Repo</a>
     </div>
+    <section>
+      <h2>MCP Directory &amp; Online Inspector</h2>
+      <p>
+        Browse all ${PAID_ROUTES.length} tools, check endpoint health and quality scores on the
+        <a href="${GLAMA_CONNECTOR_URL}" rel="noopener noreferrer" style="color: var(--accent);">Glama MCP Connector listing</a>,
+        or test this remote Streamable HTTP server online with
+        <a href="https://glama.ai/mcp/inspector" rel="noopener noreferrer" style="color: var(--blue);">Glama MCP Inspector</a>.
+      </p>
+      <p style="margin: 12px 0 0;">
+        <a href="${GLAMA_CONNECTOR_URL}" rel="noopener noreferrer">
+          <img src="${GLAMA_CONNECTOR_BADGE_URL}" alt="x402 Data &amp; Web Extraction API MCP connector" height="64" />
+        </a>
+      </p>
+    </section>
     <section>
       <h2>Pay-Per-Call Endpoints</h2>
       <table>
@@ -1528,7 +1549,15 @@ export async function handleDirectory(request, config, fetchImpl = fetch) {
       agents_txt: `${origin}/agents.txt`,
       robots_txt: `${origin}/robots.txt`,
       mcp: `${origin}/mcp`,
+      logo_png: `${origin}/logo.png`,
       health: `${origin}/health`,
+    },
+    listings: {
+      glama_connector: GLAMA_CONNECTOR_URL,
+      glama_badge: GLAMA_CONNECTOR_BADGE_URL,
+      official_mcp_registry: "io.github.devbox-zero-ops/x402-data-worker",
+      mcptry: "https://mcptry.com/servers/io.github.devbox-zero-ops/x402-data-worker",
+      github: "https://github.com/devbox-zero-ops/x402-data-worker",
     },
     wallets: {
       base: {

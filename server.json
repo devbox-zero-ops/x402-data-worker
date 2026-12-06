@@ -12,9 +12,13 @@
     {
       "src": "https://x402-data-worker.onrender.com/icon.svg",
       "mimeType": "image/svg+xml"
+    },
+    {
+      "src": "https://x402-data-worker.onrender.com/logo.png",
+      "mimeType": "image/png"
     }
   ],
-  "version": "1.7.1",
+  "version": "1.7.2",
   "remotes": [
     {
       "type": "streamable-http",

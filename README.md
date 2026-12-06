@@ -2,7 +2,9 @@
 
 [![mcptry](https://mcptry.com/badge/io.github.devbox-zero-ops/x402-data-worker)](https://mcptry.com/servers/io.github.devbox-zero-ops/x402-data-worker) *(mcptry Security A verified)*
 
-Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API + full **Streamable HTTP & stdio-bridge MCP Server** + **Google A2A Agent Card** (`v1.7.1`, 20 paid USDC tools + 3 free MCP Resources + 3 workflow Prompts + free `GET/HEAD /.well-known/agent-card.json` / `/.well-known/agent.json`, `GET/HEAD /agents.txt`, `GET /llms.txt`, `GET/HEAD /robots.txt`, `GET /.well-known/mcp.json`, & `GET/POST/DELETE /mcp`, 29 OpenAPI paths) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, DeFiLlama yield rankings, multi-chain EVM & Solana wallet balances, multi-chain token safety (DexScreener + GoPlus/RugCheck), npm/PyPI OSV supply-chain package audits, live x402 endpoint compliance probing, YouTube transcripts, DNS/SPF/DMARC domain intel, and GitHub repo analytics. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
+[![x402 Data & Web Extraction API MCP connector](https://glama.ai/mcp/connectors/io.github.devbox-zero-ops/x402-data-worker/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.devbox-zero-ops/x402-data-worker)
+
+Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API + full **Streamable HTTP & stdio-bridge MCP Server** + **Google A2A Agent Card** (`v1.7.2`, 20 paid USDC tools + 3 free MCP Resources + 3 workflow Prompts + free `GET/HEAD /.well-known/agent-card.json` / `/.well-known/agent.json`, `GET/HEAD /agents.txt`, `GET/HEAD /llms.txt`, `GET/HEAD /robots.txt`, `GET/HEAD /.well-known/mcp.json`, `GET/HEAD /logo.png`, & `GET/HEAD/POST/DELETE /mcp`, 29 OpenAPI paths) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, DeFiLlama yield rankings, multi-chain EVM & Solana wallet balances, multi-chain token safety (DexScreener + GoPlus/RugCheck), npm/PyPI OSV supply-chain package audits, live x402 endpoint compliance probing, YouTube transcripts, DNS/SPF/DMARC domain intel, and GitHub repo analytics. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
 
 Live Production Origin: **`https://x402-data-worker.onrender.com`** · Indexed on **`x402scan.com`** & **`402directory.com`**.
 
@@ -27,6 +29,7 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, **Docker**, a
 | `GET / HEAD` | `/.well-known/agent-card.json` | Google A2A Agent Card (v1.0 `supportedInterfaces` + v0.3.0 `protocolVersion: "0.3.0"`, also served at `/.well-known/agent.json`) with capabilities, MCP/OpenAPI/x402 interfaces, and all 20 x402 paid skills |
 | `GET / HEAD` | `/agents.txt` | Concise plain-text autonomous agent crawler index linking OpenAPI, MCP, A2A Agent Card, x402 manifest, `/llms.txt`, `/health`, and payment summary |
 | `GET / HEAD` | `/favicon.ico` | Binary 16x16 32-bit RGBA ICO (`image/x-icon`; vector SVG remains at `/icon.svg`) |
+| `GET / HEAD` | `/logo.png` | Crisp 256x256 RGBA PNG brand logo (`image/png`, matches `assets/logo-256.png`) |
 | `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `info["x-guidance"]`, `x-agentcash-guidance`, `@agentcash/discovery` v1 `x-payment-info` (`price.mode: "fixed"`, `protocols: [{ x402: {} }]`), `security: []` (zero API keys), and JSON schemas (29/29 paths) |
 | `GET` | `/llms.txt` | Standard `llmstxt.org` concise plain-text AI-agent catalog with pricing, schemas, and `curl` examples |
 | `GET / HEAD` | `/robots.txt` | Crawler policy allowing all bots (`User-agent: * / Allow: /`) with machine-readable discovery links |
@@ -57,6 +60,13 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, **Docker**, a
 | `GET` | `/api/v1/token-safety?address=0x...&chain=base` | `$0.003` | `3000` | Parallel DexScreener market/liquidity + GoPlus (Base/ETH/ARB/OP/Polygon/BSC) or RugCheck (Solana) security scanner returning honeypot/tax/mintable/proxy flags, `0-100` safety score, risk level, and warnings |
 | `GET` | `/api/v1/package-audit?name=lodash&ecosystem=npm` | `$0.003` | `3000` | Parallel npm/PyPI registry metadata + Google OSV vulnerability scan with top 15 CVEs/GHSAs, fixed versions, deprecation/yanked checks, typosquat warnings, and `0-100` health score |
 | `GET` | `/api/v1/x402-probe?url=...&method=GET` | `$0.002` | `2000` | SSRF-safe unpaid live x402 endpoint compliance probe inspecting HTTP 402 headers, `x402Version`, `accepts[]` validity & USD prices, `extensions.bazaar`, CORS exposure, and `0-100` compliance score |
+
+## Glama MCP Listing & Online Inspector
+
+Inspect the live Glama listing for [`io.github.devbox-zero-ops/x402-data-worker`](https://glama.ai/mcp/connectors/io.github.devbox-zero-ops/x402-data-worker) before installing or connecting your agent:
+
+- Browse all 20 tool schemas and check the live endpoint health & quality score on [Glama MCP Connectors](https://glama.ai/mcp/connectors/io.github.devbox-zero-ops/x402-data-worker)
+- Test the remote Streamable HTTP server (`https://x402-data-worker.onrender.com/mcp`) online using [Glama MCP Inspector](https://glama.ai/mcp/inspector)
 
 ## MCP Client Setup (`mcpServers`)
 

@@ -927,6 +927,10 @@ export function buildWellKnownMcp(origin, config) {
         src: `${origin}/icon.svg`,
         mimeType: "image/svg+xml",
       },
+      {
+        src: `${origin}/logo.png`,
+        mimeType: "image/png",
+      },
     ],
     tools_count: PAID_ROUTES.length,
     resources_count: resources.length,

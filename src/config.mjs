@@ -1,4 +1,4 @@
-export const SERVICE_VERSION = "1.7.1";
+export const SERVICE_VERSION = "1.7.2";
 
 export const DEFAULT_CONFIG = Object.freeze({
   serviceName: "x402 Data & Web Extraction API",

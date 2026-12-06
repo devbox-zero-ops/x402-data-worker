@@ -18,6 +18,7 @@ import {
 import { fetchDomainIntel } from "./domain-intel.mjs";
 import { fetchEvmWallet } from "./evm-wallet.mjs";
 import { FAVICON_ICO_BYTES, FAVICON_SVG } from "./favicon.mjs";
+import { LOGO_PNG_BYTES } from "./logo.mjs";
 import { fetchGitHubRepo } from "./github-repo.mjs";
 import { extractDocument, extractPromptScanText } from "./html-extract.mjs";
 import { normalizeJsonPayload } from "./json-normalize.mjs";
@@ -977,20 +978,34 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
       });
     }
 
+    if ((method === "GET" || method === "HEAD") && pathname === "/logo.png") {
+      return new Response(method === "HEAD" ? null : LOGO_PNG_BYTES, {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          "content-type": "image/png",
+          "content-length": String(LOGO_PNG_BYTES.byteLength),
+          "cache-control": "public, max-age=86400",
+        },
+      });
+    }
+
     if ((method === "GET" || method === "HEAD") && pathname === "/health") {
       const res = await handleHealth(config, activeFetch, stats);
       return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
     }
 
-    if (method === "GET" && (pathname === "/.well-known/x402" || pathname === "/.well-known/x402.json")) {
+    if ((method === "GET" || method === "HEAD") && (pathname === "/.well-known/x402" || pathname === "/.well-known/x402.json")) {
       const feePayer = await resolveSolanaFeePayer(config, activeFetch);
-      return jsonResponse(buildWellKnownX402(origin, config, feePayer), 200, {
+      const res = jsonResponse(buildWellKnownX402(origin, config, feePayer), 200, {
         "cache-control": "public, max-age=60",
       });
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
     }
 
-    if (method === "GET" && pathname === "/.well-known/mcp.json") {
-      return handleWellKnownMcp(request, config);
+    if ((method === "GET" || method === "HEAD") && pathname === "/.well-known/mcp.json") {
+      const res = handleWellKnownMcp(request, config);
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
     }
 
     if (
@@ -1006,15 +1021,17 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
       return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
     }
 
-    if (method === "GET" && pathname === "/openapi.json") {
+    if ((method === "GET" || method === "HEAD") && pathname === "/openapi.json") {
       const feePayer = await resolveSolanaFeePayer(config, activeFetch);
-      return jsonResponse(buildOpenApiSpec(origin, config, feePayer), 200, {
+      const res = jsonResponse(buildOpenApiSpec(origin, config, feePayer), 200, {
         "cache-control": "public, max-age=60",
       });
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
     }
 
-    if (method === "GET" && pathname === "/llms.txt") {
-      return handleLlmsTxt(request, config, activeFetch);
+    if ((method === "GET" || method === "HEAD") && pathname === "/llms.txt") {
+      const res = await handleLlmsTxt(request, config, activeFetch);
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
     }
 
     if ((method === "GET" || method === "HEAD") && pathname === "/robots.txt") {
@@ -1024,8 +1041,9 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
 
     // Native Streamable HTTP MCP Server Endpoint
     if (pathname === "/mcp") {
-      if (method === "GET") {
-        return handleMcpGet(request, config);
+      if (method === "GET" || method === "HEAD") {
+        const res = handleMcpGet(request, config);
+        return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
       }
       if (method === "DELETE") {
         return new Response(null, {
@@ -1066,11 +1084,11 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
       return jsonResponse(
         {
           error: `Method ${method} not allowed on /mcp.`,
-          allowed_methods: ["GET", "POST", "DELETE", "OPTIONS"],
+          allowed_methods: ["GET", "HEAD", "POST", "DELETE", "OPTIONS"],
           hint: `Use POST ${origin}/mcp for MCP Streamable HTTP JSON-RPC 2.0, DELETE ${origin}/mcp to close a stateless session, or GET ${origin}/mcp for server info.`,
         },
         405,
-        { allow: "GET, POST, DELETE, OPTIONS" }
+        { allow: "GET, HEAD, POST, DELETE, OPTIONS" }
       );
     }
 
@@ -1108,6 +1126,7 @@ export function createWorker({ fetchImpl, telemetry } = {}) {
           "GET /health",
           "GET /favicon.ico",
           "GET /icon.svg",
+          "GET /logo.png",
           "GET /.well-known/x402",
           "GET /.well-known/mcp.json",
           "GET /.well-known/agent-card.json",
