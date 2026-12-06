@@ -1,6 +1,6 @@
 # x402 Data & Web Extraction API (`x402-data-worker`)
 
-Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API (`v1.2.0`, 12 paid USDC routes) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, and DeFiLlama yield rankings. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
+Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API (`v1.3.0`, 17 paid USDC routes + free `GET /llms.txt`, 21 OpenAPI paths) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, DeFiLlama yield rankings, multi-chain EVM & Solana wallet balances, YouTube transcripts, DNS/SPF/DMARC domain intel, and GitHub repo analytics. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
 
 Live Production Origin: **`https://x402-data-worker.onrender.com`** · Indexed on **`x402scan.com`** & **`402directory.com`**.
 
@@ -22,7 +22,8 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 | `GET` | `/health` | Live service health + PayAI Facilitator `/supported` connectivity check |
 | `GET` | `/.well-known/x402` | Standard machine-readable x402 Bazaar / `x402scan.com` discovery manifest |
 | `GET` | `/favicon.ico` | Binary 16x16 32-bit RGBA ICO (`image/x-icon`; vector SVG remains at `/icon.svg`) |
-| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `x-payment-info` metadata, contact info, and JSON schemas (15/15 routes) |
+| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `x-payment-info` metadata, contact info, and JSON schemas (21/21 paths) |
+| `GET` | `/llms.txt` | Standard `llmstxt.org` concise plain-text AI-agent catalog with pricing, schemas, and `curl` examples |
 
 ### Paid Pay-Per-Call (`HTTP 402` when unpaid)
 | Method | Path | Price | Atomic USDC | Capabilities |
@@ -39,6 +40,11 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 | `GET` | `/api/v1/defi-yields?chain=Base&symbol=USDC&stablecoin_only=true&limit=20` | `$0.003` | `3000` | 60s-cached DeFiLlama yield pool rankings filtered by chain, symbol, stablecoin flag, and minimum TVL, sorted by APY descending |
 | `POST` | `/api/v1/prompt-guard` | `$0.002` | `2000` | Deterministic prompt-injection, role/delimiter hijack, invisible Unicode (`\u200B`/`U+E0000`), covert exfiltration, and leaked secret scanner with risk score and `sanitized_text` |
 | `GET` | `/api/v1/site-audit?url=...` | `$0.005` | `5000` | SSRF-safe website SEO score (0-100), HTTP security headers score (HSTS, CSP, XFO, XCTO, Referrer-Policy), 15-tech stack fingerprinter, and built-in `prompt_injection_check` |
+| `GET` | `/api/v1/evm-wallet?address=0x...&chain=base` | `$0.002` | `2000` | Keyless multi-chain EVM RPC wallet inspection (Base, Ethereum, Arbitrum, Optimism, Polygon): native ETH/POL balance, `tx_count`, contract bytecode check, and canonical USDC/USDT balances |
+| `GET` | `/api/v1/solana-wallet?address=...` | `$0.002` | `2000` | Keyless Solana mainnet RPC wallet inspection: SOL balance, account owner/executable status, canonical USDC & USDT balances, non-zero SPL token count, and top 15 SPL holdings |
+| `GET` | `/api/v1/youtube-transcript?url=...&lang=en` | `$0.005` | `5000` | Parses YouTube URLs/IDs, extracts balanced-JSON video metadata and best-match caption XML (`<text>` / `<p>`) into clean transcript text, timestamped segments, word count, and available languages |
+| `GET` | `/api/v1/domain-intel?domain=cloudflare.com` | `$0.003` | `3000` | Parallel Cloudflare DoH queries (`A`/`AAAA`/`MX`/`NS`/`TXT`/`_dmarc`), SPF & DMARC parsing, DNS/email/hosting provider detection, and deterministic `A`–`F` email security grade with issues |
+| `GET` | `/api/v1/github-repo?repo=coinbase/x402` | `$0.003` | `3000` | Parallel GitHub public API queries for stars, forks, open issues, language breakdown %, latest release, license, topics, days since push, and deterministic `0-100` activity health score |
 
 ## Protocol Details (Verified Live Against `facilitator.payai.network`)
 
@@ -74,5 +80,5 @@ PORT=8787 npm start
 ## Registering on x402scan / PayAI Bazaar
 
 1. Deploy the worker to your public HTTPS domain (e.g., `https://x402-data-worker.<subdomain>.workers.dev`).
-2. Verify `GET /health` shows `"status": "ok"` and `GET /.well-known/x402` lists all 12 paid resource URLs.
+2. Verify `GET /health` shows `"status": "ok"`, `GET /llms.txt` lists all 17 paid endpoints, and `GET /.well-known/x402` lists all 17 paid resource URLs.
 3. Submit your base origin or each paid endpoint URL on `https://www.x402scan.com` (and/or complete a single real `$0.005–$0.01` test payment through PayAI Facilitator so PayAI Bazaar automatically indexes the `extensions.bazaar` metadata!).

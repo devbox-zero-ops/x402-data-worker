@@ -10,16 +10,22 @@ import {
   getOrigin,
   handleDirectory,
   handleHealth,
+  handleLlmsTxt,
 } from "./discovery.mjs";
+import { fetchDomainIntel } from "./domain-intel.mjs";
+import { fetchEvmWallet } from "./evm-wallet.mjs";
 import { FAVICON_ICO_BYTES, FAVICON_SVG } from "./favicon.mjs";
+import { fetchGitHubRepo } from "./github-repo.mjs";
 import { extractDocument, extractPromptScanText } from "./html-extract.mjs";
 import { normalizeJsonPayload } from "./json-normalize.mjs";
 import { scanPromptGuard, summarizePromptGuard } from "./prompt-guard.mjs";
 import { parseFeed } from "./rss-parse.mjs";
 import { auditSite } from "./site-audit.mjs";
+import { fetchSolanaWallet } from "./solana-wallet.mjs";
 import { safeFetchHtml, SsrfBlockedError } from "./ssrf.mjs";
 import { extractUrlMeta } from "./url-meta.mjs";
 import { CORS_HEADERS, resolveSolanaFeePayer, withX402Payment } from "./x402.mjs";
+import { fetchYouTubeTranscript } from "./youtube-transcript.mjs";
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body, null, 2), {
@@ -661,6 +667,120 @@ async function handleSiteAudit(request, config, fetchImpl) {
   return jsonResponse(report, 200, { "cache-control": "no-store" });
 }
 
+async function handleEvmWallet(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const address = urlObj.searchParams.get("address");
+  const chain = urlObj.searchParams.get("chain");
+
+  try {
+    const result = await fetchEvmWallet(address, {
+      chain: chain !== null && chain !== "" ? chain : "base",
+      fetchImpl,
+      timeoutMs: Math.min(config.fetchTimeoutMs, 8000),
+    });
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to fetch EVM wallet balances.",
+        code: err?.code || "evm_wallet_failed",
+        ...(err?.rpc_errors ? { rpc_errors: err.rpc_errors } : {}),
+      },
+      err?.status || 502
+    );
+  }
+}
+
+async function handleSolanaWallet(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const address = urlObj.searchParams.get("address");
+
+  try {
+    const result = await fetchSolanaWallet(address, {
+      fetchImpl,
+      timeoutMs: Math.min(config.fetchTimeoutMs, 8000),
+    });
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to fetch Solana wallet balances.",
+        code: err?.code || "solana_wallet_failed",
+        ...(err?.rpc_errors ? { rpc_errors: err.rpc_errors } : {}),
+      },
+      err?.status || 502
+    );
+  }
+}
+
+async function handleYouTubeTranscript(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const targetUrl = urlObj.searchParams.get("url");
+  const videoId = urlObj.searchParams.get("video_id");
+  const lang = urlObj.searchParams.get("lang");
+
+  try {
+    const result = await fetchYouTubeTranscript({
+      url: targetUrl,
+      videoId,
+      lang: lang !== null && lang !== "" ? lang : "en",
+      fetchImpl,
+      timeoutMs: config.fetchTimeoutMs,
+    });
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to extract YouTube transcript.",
+        code: err?.code || "youtube_transcript_failed",
+      },
+      err?.status || 502
+    );
+  }
+}
+
+async function handleDomainIntel(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const domain = urlObj.searchParams.get("domain");
+
+  try {
+    const result = await fetchDomainIntel(domain, {
+      fetchImpl,
+      timeoutMs: Math.min(config.fetchTimeoutMs, 8000),
+    });
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to fetch domain intelligence.",
+        code: err?.code || "domain_intel_failed",
+      },
+      err?.status || 502
+    );
+  }
+}
+
+async function handleGitHubRepo(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const repo = urlObj.searchParams.get("repo");
+
+  try {
+    const result = await fetchGitHubRepo(repo, {
+      fetchImpl,
+      timeoutMs: Math.min(config.fetchTimeoutMs, 8000),
+    });
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to fetch GitHub repository analytics.",
+        code: err?.code || "github_repo_failed",
+      },
+      err?.status || 502
+    );
+  }
+}
+
 export function createWorker({ fetchImpl } = {}) {
   return {
     async fetch(request, env = {}, _ctx) {
@@ -722,6 +842,10 @@ export function createWorker({ fetchImpl } = {}) {
         });
       }
 
+      if (method === "GET" && pathname === "/llms.txt") {
+        return handleLlmsTxt(request, config, activeFetch);
+      }
+
       // Paid x402 Endpoints
       const paidRoute = findPaidRoute(method, pathname);
       if (paidRoute) {
@@ -769,6 +893,21 @@ export function createWorker({ fetchImpl } = {}) {
             if (paidRoute.id === "site-audit") {
               return handleSiteAudit(request, config, activeFetch);
             }
+            if (paidRoute.id === "evm-wallet") {
+              return handleEvmWallet(request, config, activeFetch);
+            }
+            if (paidRoute.id === "solana-wallet") {
+              return handleSolanaWallet(request, config, activeFetch);
+            }
+            if (paidRoute.id === "youtube-transcript") {
+              return handleYouTubeTranscript(request, config, activeFetch);
+            }
+            if (paidRoute.id === "domain-intel") {
+              return handleDomainIntel(request, config, activeFetch);
+            }
+            if (paidRoute.id === "github-repo") {
+              return handleGitHubRepo(request, config, activeFetch);
+            }
             return jsonResponse({ error: "Route handler missing." }, 500);
           },
         });
@@ -799,6 +938,7 @@ export function createWorker({ fetchImpl } = {}) {
             "GET /icon.svg",
             "GET /.well-known/x402",
             "GET /openapi.json",
+            "GET /llms.txt",
             "POST /api/v1/csv-clean",
             "GET /api/v1/page-tables?url=...",
             "POST /api/v1/html-to-markdown",
@@ -811,6 +951,11 @@ export function createWorker({ fetchImpl } = {}) {
             "GET /api/v1/defi-yields?chain=Base&symbol=USDC&stablecoin_only=true&limit=20",
             "POST /api/v1/prompt-guard",
             "GET /api/v1/site-audit?url=...",
+            "GET /api/v1/evm-wallet?address=0x...&chain=base",
+            "GET /api/v1/solana-wallet?address=...",
+            "GET /api/v1/youtube-transcript?url=...&lang=en",
+            "GET /api/v1/domain-intel?domain=cloudflare.com",
+            "GET /api/v1/github-repo?repo=coinbase/x402",
           ],
         },
         404

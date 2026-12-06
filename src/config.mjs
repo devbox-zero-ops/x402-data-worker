@@ -1,9 +1,9 @@
-export const SERVICE_VERSION = "1.2.0";
+export const SERVICE_VERSION = "1.3.0";
 
 export const DEFAULT_CONFIG = Object.freeze({
   serviceName: "x402 Data & Web Extraction API",
   serviceDescription:
-    "Deterministic pay-per-call CSV/JSON cleaning, SSRF-safe HTML table & site SEO/security audits, prompt-injection & secret scanning, RSS/Atom feeds, crypto spot/OHLCV/orderbook microstructure, and DeFi yield rankings settled in Base USDC and Solana USDC via PayAI Facilitator.",
+    "Deterministic pay-per-call CSV/JSON cleaning, SSRF-safe HTML table & site SEO/security audits, prompt-injection & secret scanning, RSS/Atom feeds, crypto spot/OHLCV/orderbook microstructure, DeFi yield rankings, EVM & Solana wallet balances, YouTube transcripts, DNS/email security intel, and GitHub repo analytics settled in Base USDC and Solana USDC via PayAI Facilitator.",
   facilitatorUrl: "https://facilitator.payai.network",
   baseNetworkV2: "eip155:8453",
   baseNetworkV1: "base",
@@ -1212,6 +1212,501 @@ export const PAID_ROUTES = Object.freeze([
                     type: "string",
                     format: "uri",
                     description: "Public http:// or https:// URL to audit.",
+                  },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "evm-wallet",
+    method: "GET",
+    path: "/api/v1/evm-wallet",
+    priceUsd: "0.002",
+    amountAtomic: "2000",
+    summary: "Multi-chain EVM wallet balances (native ETH/POL, USDC, USDT), nonce, and contract detection across Base, Ethereum, Arbitrum, Optimism, and Polygon",
+    description:
+      "Queries keyless public JSON-RPC endpoints (with automatic per-chain RPC fallback) in parallel for any EVM address on Base, Ethereum, Arbitrum, Optimism, or Polygon. Returns formatted native balance, transaction count (nonce), smart-contract bytecode detection, and canonical USDC/USDT balances.",
+    mimeType: "application/json",
+    tags: ["wallet", "evm", "crypto", "onchain", "balances"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "GET",
+          queryParams: {
+            address: "0xe4c8739bCC488bD98978CE976511735e0499d432",
+            chain: "base",
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            address: "0xe4c8739bCC488bD98978CE976511735e0499d432",
+            chain: "base",
+            chain_name: "Base Mainnet",
+            chain_id: 8453,
+            native_symbol: "ETH",
+            native_balance: 0.025,
+            native_balance_formatted: "0.025",
+            native_balance_wei: "25000000000000000",
+            tx_count: 14,
+            is_contract: false,
+            bytecode_bytes: 0,
+            usdc_balance: 125.5,
+            usdt_balance: 0,
+            stablecoin_total_usd: 125.5,
+            tokens: {
+              usdc: {
+                contract: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                decimals: 6,
+                balance: 125.5,
+                raw_atomic: "125500000",
+              },
+              usdt: {
+                contract: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+                decimals: 6,
+                balance: 0,
+                raw_atomic: "0",
+              },
+            },
+            rpc_used: "https://mainnet.base.org",
+            timestamp: "2026-12-06T00:00:00.000Z",
+            elapsed_ms: 140,
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method", "queryParams"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["GET"] },
+              queryParams: {
+                type: "object",
+                required: ["address"],
+                properties: {
+                  address: {
+                    type: "string",
+                    pattern: "^0x[0-9a-fA-F]{40}$",
+                    description: "EVM wallet or contract address (0x followed by 40 hex characters).",
+                  },
+                  chain: {
+                    type: "string",
+                    enum: ["base", "ethereum", "arbitrum", "optimism", "polygon"],
+                    description: "Target EVM network (default 'base').",
+                  },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "solana-wallet",
+    method: "GET",
+    path: "/api/v1/solana-wallet",
+    priceUsd: "0.002",
+    amountAtomic: "2000",
+    summary: "Solana mainnet wallet balances (SOL, USDC, USDT), account metadata, and top 15 non-zero SPL tokens",
+    description:
+      "Queries keyless public Solana mainnet JSON-RPC endpoints in parallel for SOL balance, account ownership/executable status, canonical USDC & USDT balances, non-zero SPL token count, and top 15 non-zero SPL token holdings.",
+    mimeType: "application/json",
+    tags: ["wallet", "solana", "crypto", "onchain", "balances"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "GET",
+          queryParams: {
+            address: "89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG",
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            address: "89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG",
+            network: "solana-mainnet",
+            sol_balance: 1.25,
+            sol_balance_formatted: "1.25",
+            lamports: 1250000000,
+            executable: false,
+            owner: "11111111111111111111111111111111",
+            account_exists: true,
+            data_bytes: 0,
+            usdc_balance: 42.5,
+            usdt_balance: 10,
+            stablecoin_total_usd: 52.5,
+            total_token_accounts: 2,
+            non_zero_token_count: 2,
+            top_tokens: [
+              {
+                mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                symbol: "USDC",
+                balance: 42.5,
+                balance_formatted: "42.5",
+                decimals: 6,
+                raw_amount: "42500000",
+                token_account: "TokenAcct1111111111111111111111111111111111",
+              },
+            ],
+            slot: 310000000,
+            rpc_used: "https://solana-rpc.publicnode.com",
+            timestamp: "2026-12-06T00:00:00.000Z",
+            elapsed_ms: 165,
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method", "queryParams"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["GET"] },
+              queryParams: {
+                type: "object",
+                required: ["address"],
+                properties: {
+                  address: {
+                    type: "string",
+                    description: "Base58 Solana mainnet public key (32-44 characters).",
+                  },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "youtube-transcript",
+    method: "GET",
+    path: "/api/v1/youtube-transcript",
+    priceUsd: "0.005",
+    amountAtomic: "5000",
+    summary: "Extract YouTube video metadata, caption tracks, clean plain-text transcript, and timestamped segments",
+    description:
+      "Parses any YouTube watch, youtu.be, shorts, embed URL, or 11-character video ID. Extracts rich video metadata (title, author, channel ID, duration, views, description, keywords) and fetches the best matching caption track into clean text, timestamped segments, word count, and available languages.",
+    mimeType: "application/json",
+    tags: ["youtube", "transcript", "video", "extract", "captions"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "GET",
+          queryParams: {
+            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            lang: "en",
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            video_id: "dQw4w9WgXcQ",
+            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            title: "Example Video",
+            author: "Example Channel",
+            channel_id: "UCuAXFkgsw1L7xaCfnd5JJOw",
+            length_seconds: 213,
+            view_count: 1500000000,
+            short_description: "Official video description.",
+            keywords: ["example", "music"],
+            transcript_available: true,
+            requested_language: "en",
+            selected_language: "en",
+            is_auto_generated: false,
+            available_languages: ["en"],
+            caption_tracks: [
+              {
+                language_code: "en",
+                name: "English",
+                kind: "manual",
+                is_auto_generated: false,
+                is_translatable: true,
+              },
+            ],
+            transcript_text: "Hello world welcome to the video.",
+            segments: [
+              { start: 0.5, duration: 2.4, text: "Hello world" },
+              { start: 2.9, duration: 3.1, text: "welcome to the video." },
+            ],
+            word_count: 6,
+            timestamp: "2026-12-06T00:00:00.000Z",
+            elapsed_ms: 320,
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["GET"] },
+              queryParams: {
+                type: "object",
+                properties: {
+                  url: {
+                    type: "string",
+                    description: "YouTube video URL (youtube.com/watch, youtu.be, shorts, embed) or 11-char ID.",
+                  },
+                  video_id: {
+                    type: "string",
+                    description: "Optional 11-character YouTube video ID (alternative to url).",
+                  },
+                  lang: {
+                    type: "string",
+                    description: "Preferred transcript language code (default 'en').",
+                  },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "domain-intel",
+    method: "GET",
+    path: "/api/v1/domain-intel",
+    priceUsd: "0.003",
+    amountAtomic: "3000",
+    summary: "Keyless DNS-over-HTTPS intelligence: A/AAAA/MX/NS/TXT/DMARC records, SPF/DMARC parser, provider detection, and A-F email security grade",
+    description:
+      "Queries Cloudflare DNS-over-HTTPS in parallel for A, AAAA, MX, NS, TXT, and _dmarc TXT records on any public FQDN. Parses SPF and DMARC policies, fingerprints DNS/email/hosting providers (Cloudflare, Google Workspace, Microsoft 365, Proton, Fastmail, AWS Route53, Vercel, Netlify, Render, GitHub Pages), and computes an A-F email security grade with actionable issues.",
+    mimeType: "application/json",
+    tags: ["dns", "domain", "security", "email", "audit"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "GET",
+          queryParams: {
+            domain: "cloudflare.com",
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            domain: "cloudflare.com",
+            dns: {
+              a: ["104.16.132.229", "104.16.133.229"],
+              aaaa: ["2606:4700::6810:84e5"],
+              mx: [{ priority: 10, exchange: "mailstream-east.mxrecord.io" }],
+              ns: ["ns3.cloudflare.com", "ns4.cloudflare.com"],
+              txt: ["v=spf1 ip4:199.15.212.0/22 include:_spf.google.com -all"],
+              dmarc_txt: ["v=DMARC1; p=reject; rua=mailto:dmarc@cloudflare.com"],
+              has_ipv6: true,
+            },
+            email_security: {
+              grade: "A",
+              score: 100,
+              spf: {
+                present: true,
+                record: "v=spf1 ip4:199.15.212.0/22 include:_spf.google.com -all",
+                record_count: 1,
+                all_mechanism: "-all",
+                includes: ["_spf.google.com"],
+                redirect: null,
+              },
+              dmarc: {
+                present: true,
+                record: "v=DMARC1; p=reject; rua=mailto:dmarc@cloudflare.com",
+                policy: "reject",
+                subdomain_policy: null,
+                pct: 100,
+                rua: ["mailto:dmarc@cloudflare.com"],
+                ruf: [],
+                adkim: null,
+                aspf: null,
+              },
+              issues: [],
+            },
+            email_security_grade: "A",
+            email_security_score: 100,
+            issues: [],
+            providers: {
+              dns: ["Cloudflare"],
+              email: ["Google Workspace"],
+              hosting: ["Cloudflare"],
+              all: ["Cloudflare", "Google Workspace"],
+            },
+            timestamp: "2026-12-06T00:00:00.000Z",
+            elapsed_ms: 95,
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method", "queryParams"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["GET"] },
+              queryParams: {
+                type: "object",
+                required: ["domain"],
+                properties: {
+                  domain: {
+                    type: "string",
+                    description: "Public domain name or URL (e.g. cloudflare.com or https://cloudflare.com).",
+                  },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "github-repo",
+    method: "GET",
+    path: "/api/v1/github-repo",
+    priceUsd: "0.003",
+    amountAtomic: "3000",
+    summary: "GitHub repository intelligence: stars, forks, language breakdown %, latest release, license, and 0-100 activity health score",
+    description:
+      "Queries keyless GitHub public API endpoints (repo metadata, latest release, language bytes) in parallel for any public owner/name or GitHub URL. Returns normalized stats, language percentages, days since push, license, topics, archived/fork flags, and a deterministic 0-100 activity health score with signals.",
+    mimeType: "application/json",
+    tags: ["github", "devtools", "open-source", "analytics", "extract"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "GET",
+          queryParams: {
+            repo: "coinbase/x402",
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            repo: "coinbase/x402",
+            owner: "coinbase",
+            name: "x402",
+            html_url: "https://github.com/coinbase/x402",
+            homepage: "https://x402.org",
+            description: "A payments protocol for the internet. Built on HTTP.",
+            stars: 4200,
+            forks: 680,
+            watchers: 95,
+            open_issues: 48,
+            default_branch: "main",
+            primary_language: "TypeScript",
+            language_breakdown_pct: { TypeScript: 72.5, Go: 18.2, Python: 9.3 },
+            license: { spdx_id: "Apache-2.0", name: "Apache License 2.0" },
+            topics: ["x402", "payments", "http", "crypto"],
+            archived: false,
+            is_fork: false,
+            created_at: "2025-04-01T00:00:00Z",
+            updated_at: "2026-12-05T12:00:00Z",
+            pushed_at: "2026-12-05T12:00:00Z",
+            days_since_push: 0.5,
+            latest_release: {
+              tag_name: "v2.0.0",
+              name: "v2.0.0",
+              published_at: "2026-11-20T00:00:00Z",
+              html_url: "https://github.com/coinbase/x402/releases/tag/v2.0.0",
+              prerelease: false,
+            },
+            activity_health_score: 100,
+            signals: [
+              "active_commits_7d",
+              "high_star_adoption",
+              "active_fork_ecosystem",
+              "recent_release",
+              "licensed",
+              "tagged_topics",
+            ],
+            timestamp: "2026-12-06T00:00:00.000Z",
+            elapsed_ms: 190,
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method", "queryParams"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["GET"] },
+              queryParams: {
+                type: "object",
+                required: ["repo"],
+                properties: {
+                  repo: {
+                    type: "string",
+                    description: "GitHub repository slug ('owner/name') or URL ('https://github.com/owner/name').",
                   },
                 },
               },

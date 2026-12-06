@@ -78,6 +78,14 @@ function makeMockFacilitatorFetch({
 
     if (Object.prototype.hasOwnProperty.call(upstreamRoutes, urlStr)) {
       const route = upstreamRoutes[urlStr];
+      if (typeof route === "function") {
+        const result = await route(urlStr, init, parsedBody);
+        if (result instanceof Response) return result;
+        return new Response(result?.body ?? "", {
+          status: result?.status ?? 200,
+          headers: result?.headers ?? { "content-type": "application/json" },
+        });
+      }
       return new Response(route.body ?? "", {
         status: route.status ?? 200,
         headers: route.headers ?? { "content-type": "text/html; charset=utf-8" },
@@ -147,12 +155,13 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   const dirJsonRes = await worker.fetch(new Request(`${TEST_ORIGIN}/`, { headers: { accept: "application/json" } }), env);
   assert.equal(dirJsonRes.status, 200);
   const dirJson = await dirJsonRes.json();
-  assert.equal(dirJson.version, "1.2.0");
+  assert.equal(dirJson.version, "1.3.0");
   assert.equal(dirJson.x402Version, 2);
   assert.equal(dirJson.facilitator, "https://facilitator.payai.network");
+  assert.equal(dirJson.discovery.llms_txt, `${TEST_ORIGIN}/llms.txt`);
   assert.equal(dirJson.wallets.base.payTo, "0xe4c8739bCC488bD98978CE976511735e0499d432");
   assert.equal(dirJson.wallets.solana.payTo, "89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG");
-  assert.equal(dirJson.endpoints.length, 12);
+  assert.equal(dirJson.endpoints.length, 17);
 
   // GET /favicon.ico (valid binary 16x16 ICO) & GET /icon.svg (vector SVG)
   const favRes = await worker.fetch(new Request(`${TEST_ORIGIN}/favicon.ico`), env);
@@ -183,6 +192,7 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   assert.match(dirHtml, /0xe4c8739bCC488bD98978CE976511735e0499d432/);
   assert.match(dirHtml, /89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG/);
   assert.match(dirHtml, /\/\.well-known\/x402/);
+  assert.match(dirHtml, /href="\/llms\.txt"/);
 
   // GET /.well-known/x402
   const wkRes = await worker.fetch(new Request(`${TEST_ORIGIN}/.well-known/x402`), env);
@@ -190,6 +200,8 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   const wk = await wkRes.json();
   assert.equal(wk.version, 1);
   assert.equal(wk.x402Version, 2);
+  assert.equal(wk.service.version, "1.3.0");
+  assert.equal(wk.service.llms_txt, `${TEST_ORIGIN}/llms.txt`);
   assert.deepEqual(wk.resources, [
     `${TEST_ORIGIN}/api/v1/csv-clean`,
     `${TEST_ORIGIN}/api/v1/page-tables`,
@@ -203,6 +215,11 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
     `${TEST_ORIGIN}/api/v1/defi-yields`,
     `${TEST_ORIGIN}/api/v1/prompt-guard`,
     `${TEST_ORIGIN}/api/v1/site-audit`,
+    `${TEST_ORIGIN}/api/v1/evm-wallet`,
+    `${TEST_ORIGIN}/api/v1/solana-wallet`,
+    `${TEST_ORIGIN}/api/v1/youtube-transcript`,
+    `${TEST_ORIGIN}/api/v1/domain-intel`,
+    `${TEST_ORIGIN}/api/v1/github-repo`,
   ]);
   const allTags = new Set(wk.endpoints.flatMap((e) => e.tags));
   for (const requiredTag of [
@@ -225,21 +242,30 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
     "prompt-guard",
     "seo",
     "audit",
+    "wallet",
+    "evm",
+    "solana",
+    "youtube",
+    "transcript",
+    "dns",
+    "domain",
+    "github",
   ]) {
     assert.ok(allTags.has(requiredTag), `Missing required tag: ${requiredTag}`);
   }
 
-  // GET /openapi.json (15 of 15 resources: 3 free + 12 paid)
+  // GET /openapi.json (21 of 21 resources: 4 free + 17 paid)
   const oapiRes = await worker.fetch(new Request(`${TEST_ORIGIN}/openapi.json`), env);
   assert.equal(oapiRes.status, 200);
   const oapi = await oapiRes.json();
   assert.equal(oapi.openapi, "3.1.0");
-  assert.equal(oapi.info.version, "1.2.0");
+  assert.equal(oapi.info.version, "1.3.0");
   assert.equal(oapi.info.contact.email, "chenweiyi0827@gmail.com");
-  assert.equal(Object.keys(oapi.paths).length, 15);
+  assert.equal(Object.keys(oapi.paths).length, 21);
   assert.deepEqual(oapi.paths["/"].get.security, []);
   assert.deepEqual(oapi.paths["/health"].get.security, []);
   assert.deepEqual(oapi.paths["/.well-known/x402"].get.security, []);
+  assert.deepEqual(oapi.paths["/llms.txt"].get.security, []);
   for (const [pathKey, methodKey] of [
     ["/api/v1/csv-clean", "post"],
     ["/api/v1/page-tables", "get"],
@@ -253,6 +279,11 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
     ["/api/v1/defi-yields", "get"],
     ["/api/v1/prompt-guard", "post"],
     ["/api/v1/site-audit", "get"],
+    ["/api/v1/evm-wallet", "get"],
+    ["/api/v1/solana-wallet", "get"],
+    ["/api/v1/youtube-transcript", "get"],
+    ["/api/v1/domain-intel", "get"],
+    ["/api/v1/github-repo", "get"],
   ]) {
     const op = oapi.paths[pathKey]?.[methodKey];
     assert.ok(op, `Missing OpenAPI operation ${methodKey.toUpperCase()} ${pathKey}`);
@@ -287,6 +318,11 @@ test("Unpaid requests return exact PayAI x402 v2 HTTP 402 with PAYMENT-REQUIRED 
     { method: "GET", path: "/api/v1/defi-yields", expectedAmount: "3000" },
     { method: "POST", path: "/api/v1/prompt-guard", expectedAmount: "2000" },
     { method: "GET", path: "/api/v1/site-audit", expectedAmount: "5000" },
+    { method: "GET", path: "/api/v1/evm-wallet", expectedAmount: "2000" },
+    { method: "GET", path: "/api/v1/solana-wallet", expectedAmount: "2000" },
+    { method: "GET", path: "/api/v1/youtube-transcript", expectedAmount: "5000" },
+    { method: "GET", path: "/api/v1/domain-intel", expectedAmount: "3000" },
+    { method: "GET", path: "/api/v1/github-repo", expectedAmount: "3000" },
   ];
 
   for (const c of cases) {
@@ -1592,5 +1628,705 @@ test("Paid GET /api/v1/site-audit scores SEO, security headers, tech stack, prom
     env
   );
   assert.equal(ssrfRes.status, 400);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 2);
+});
+
+test("Free GET /llms.txt serves concise llmstxt.org catalog with all 17 paid endpoints, wallets, schemas, and curl examples", async () => {
+  const { fetchImpl } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const res = await worker.fetch(new Request(`${TEST_ORIGIN}/llms.txt`), env);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
+
+  const text = await res.text();
+  assert.match(text, /^# x402 Data & Web Extraction API/);
+  assert.match(text, /Version: 1\.3\.0/);
+  assert.match(text, /0xe4c8739bCC488bD98978CE976511735e0499d432/);
+  assert.match(text, /89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG/);
+  assert.match(text, /eip155:8453/);
+  assert.match(text, /solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/);
+  assert.match(text, /\/openapi\.json/);
+  assert.match(text, /\/\.well-known\/x402/);
+  assert.match(text, /Paid Endpoints \(17 USDC Pay-Per-Call Routes\)/);
+
+  for (const routePath of [
+    "/api/v1/csv-clean",
+    "/api/v1/page-tables",
+    "/api/v1/html-to-markdown",
+    "/api/v1/url-meta",
+    "/api/v1/json-normalize",
+    "/api/v1/rss-json",
+    "/api/v1/crypto-primary",
+    "/api/v1/crypto-ohlcv",
+    "/api/v1/crypto-orderbook",
+    "/api/v1/defi-yields",
+    "/api/v1/prompt-guard",
+    "/api/v1/site-audit",
+    "/api/v1/evm-wallet",
+    "/api/v1/solana-wallet",
+    "/api/v1/youtube-transcript",
+    "/api/v1/domain-intel",
+    "/api/v1/github-repo",
+  ]) {
+    assert.ok(text.includes(routePath), `/llms.txt missing endpoint ${routePath}`);
+  }
+  assert.match(text, /curl -i/);
+});
+
+test("Paid GET /api/v1/evm-wallet queries multi-chain RPC with fallback, formats native/USDC/USDT balances, detects contracts, and rejects invalid inputs before settlement", async () => {
+  const walletAddr = "0xe4c8739bCC488bD98978CE976511735e0499d432";
+  const contractAddr = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+
+  const makeEvmRpcResponder = ({ balanceWeiHex, nonceHex, codeHex, usdcHex, usdtHex, usdcAddr, usdtAddr }) => {
+    return (_url, _init, body) => {
+      const m = body?.method;
+      if (m === "eth_getBalance") {
+        return { body: JSON.stringify({ jsonrpc: "2.0", id: body.id, result: balanceWeiHex }) };
+      }
+      if (m === "eth_getTransactionCount") {
+        return { body: JSON.stringify({ jsonrpc: "2.0", id: body.id, result: nonceHex }) };
+      }
+      if (m === "eth_getCode") {
+        return { body: JSON.stringify({ jsonrpc: "2.0", id: body.id, result: codeHex }) };
+      }
+      if (m === "eth_call") {
+        const to = String(body.params?.[0]?.to || "").toLowerCase();
+        if (to === usdcAddr.toLowerCase()) {
+          return { body: JSON.stringify({ jsonrpc: "2.0", id: body.id, result: usdcHex }) };
+        }
+        if (to === usdtAddr.toLowerCase()) {
+          return { body: JSON.stringify({ jsonrpc: "2.0", id: body.id, result: usdtHex }) };
+        }
+        return { body: JSON.stringify({ jsonrpc: "2.0", id: body.id, result: "0x0" }) };
+      }
+      return { status: 400, body: JSON.stringify({ error: { message: "unknown method" } }) };
+    };
+  };
+
+  const { fetchImpl, calls } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      // Simulate primary Base RPC failing so fallback base-rpc.publicnode.com is exercised
+      "https://mainnet.base.org": { status: 503, body: "overloaded" },
+      "https://base-rpc.publicnode.com": makeEvmRpcResponder({
+        balanceWeiHex: "0x16345785d8a0000", // 0.1 ETH (100000000000000000 wei)
+        nonceHex: "0x1a", // 26
+        codeHex: "0x",
+        usdcHex: "0x" + (25_500_000n).toString(16).padStart(64, "0"), // 25.5 USDC
+        usdtHex: "0x" + (10_250_000n).toString(16).padStart(64, "0"), // 10.25 USDT
+        usdcAddr: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        usdtAddr: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+      }),
+      "https://polygon-bor-rpc.publicnode.com": makeEvmRpcResponder({
+        balanceWeiHex: "0xde0b6b3a7640000", // 1 POL
+        nonceHex: "0x3",
+        codeHex: "0x6080604052", // 5 bytes contract bytecode
+        usdcHex: "0x" + (1_000_000n).toString(16).padStart(64, "0"),
+        usdtHex: "0x0",
+        usdcAddr: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+        usdtAddr: "0xc2132D05D31c914a87C6611C10748AEb04B58e8F",
+      }),
+    },
+  });
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  // 1. Default chain=base with automatic fallback to base-rpc.publicnode.com
+  const res = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/evm-wallet?address=${walletAddr}`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("2000") },
+    }),
+    env
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.chain, "base");
+  assert.equal(data.chain_id, 8453);
+  assert.equal(data.native_symbol, "ETH");
+  assert.equal(data.native_balance, 0.1);
+  assert.equal(data.native_balance_formatted, "0.1");
+  assert.equal(data.tx_count, 26);
+  assert.equal(data.is_contract, false);
+  assert.equal(data.bytecode_bytes, 0);
+  assert.equal(data.usdc_balance, 25.5);
+  assert.equal(data.usdt_balance, 10.25);
+  assert.equal(data.stablecoin_total_usd, 35.75);
+  assert.equal(data.rpc_used, "https://base-rpc.publicnode.com");
+
+  // 2. Contract detection on Polygon
+  const polyRes = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/evm-wallet?address=${contractAddr}&chain=polygon`, {
+      headers: { "payment-signature": makeSolanaV2PaymentHeader("2000") },
+    }),
+    env
+  );
+  assert.equal(polyRes.status, 200);
+  const poly = await polyRes.json();
+  assert.equal(poly.chain, "polygon");
+  assert.equal(poly.native_symbol, "POL");
+  assert.equal(poly.native_balance, 1);
+  assert.equal(poly.is_contract, true);
+  assert.equal(poly.bytecode_bytes, 5);
+  assert.equal(poly.usdc_balance, 1);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 2);
+
+  // 3. Invalid EVM address & unsupported chain return 400 and NEVER settle
+  const badAddr = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/evm-wallet?address=0x1234`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("2000") },
+    }),
+    env
+  );
+  assert.equal(badAddr.status, 400);
+
+  const badChain = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/evm-wallet?address=${walletAddr}&chain=fantom`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("2000") },
+    }),
+    env
+  );
+  assert.equal(badChain.status, 400);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 2);
+});
+
+test("Paid GET /api/v1/solana-wallet parses SOL, account info, USDC/USDT, top 15 SPL tokens, fallback RPC, and rejects bad addresses before settlement", async () => {
+  const solAddr = "89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG";
+
+  const tokenAccounts = [
+    // Zero-balance token account (must NOT be counted as non-zero)
+    {
+      pubkey: "ZeroAcct11111111111111111111111111111111111",
+      account: {
+        data: {
+          parsed: {
+            info: {
+              mint: "ZeroMint11111111111111111111111111111111111",
+              tokenAmount: { amount: "0", decimals: 6, uiAmount: 0 },
+            },
+          },
+        },
+      },
+    },
+    // USDC
+    {
+      pubkey: "UsdcAcct11111111111111111111111111111111111",
+      account: {
+        data: {
+          parsed: {
+            info: {
+              mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              tokenAmount: { amount: "55250000", decimals: 6, uiAmount: 55.25 },
+            },
+          },
+        },
+      },
+    },
+    // USDT
+    {
+      pubkey: "UsdtAcct11111111111111111111111111111111111",
+      account: {
+        data: {
+          parsed: {
+            info: {
+              mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+              tokenAmount: { amount: "12000000", decimals: 6, uiAmount: 12 },
+            },
+          },
+        },
+      },
+    },
+    // 16 more non-zero SPL tokens to verify top-15 cap
+    ...Array.from({ length: 16 }, (_, idx) => ({
+      pubkey: `SplAcct${String(idx + 1).padStart(2, "0")}1111111111111111111111111111111111`,
+      account: {
+        data: {
+          parsed: {
+            info: {
+              mint: `SplMint${String(idx + 1).padStart(2, "0")}1111111111111111111111111111111111`,
+              tokenAmount: { amount: String((idx + 1) * 1000000), decimals: 6, uiAmount: idx + 1 },
+            },
+          },
+        },
+      },
+    })),
+  ];
+
+  const { fetchImpl, calls } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      "https://solana-rpc.publicnode.com": (_url, _init, body) => {
+        if (body?.method === "getBalance") {
+          return { body: JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { context: { slot: 310000123 }, value: 2_500_000_000 } }) };
+        }
+        if (body?.method === "getAccountInfo") {
+          return {
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                context: { slot: 310000123 },
+                value: {
+                  executable: false,
+                  lamports: 2_500_000_000,
+                  owner: "11111111111111111111111111111111",
+                  data: ["", "base64"],
+                },
+              },
+            }),
+          };
+        }
+        if (body?.method === "getTokenAccountsByOwner") {
+          return {
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: { context: { slot: 310000123 }, value: tokenAccounts },
+            }),
+          };
+        }
+        return { status: 400, body: "{}" };
+      },
+    },
+  });
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  const res = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/solana-wallet?address=${solAddr}`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("2000") },
+    }),
+    env
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.address, solAddr);
+  assert.equal(data.rpc_used, "https://solana-rpc.publicnode.com");
+  assert.equal(data.sol_balance, 2.5);
+  assert.equal(data.lamports, 2_500_000_000);
+  assert.equal(data.executable, false);
+  assert.equal(data.owner, "11111111111111111111111111111111");
+  assert.equal(data.usdc_balance, 55.25);
+  assert.equal(data.usdt_balance, 12);
+  assert.equal(data.stablecoin_total_usd, 67.25);
+  assert.equal(data.total_token_accounts, 19);
+  assert.equal(data.non_zero_token_count, 18);
+  assert.equal(data.top_tokens.length, 15, "top_tokens must be capped at 15 non-zero tokens");
+  assert.equal(data.top_tokens[0].symbol, "USDC");
+  assert.equal(data.top_tokens[1].symbol, "USDT");
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 1);
+
+  // Invalid Solana addresses (too short or invalid Base58 chars 0/O/I/l) return 400 and NEVER settle
+  for (const invalid of ["not-valid", "0OIl11111111111111111111111111111111"]) {
+    const badRes = await worker.fetch(
+      new Request(`${TEST_ORIGIN}/api/v1/solana-wallet?address=${encodeURIComponent(invalid)}`, {
+        headers: { "payment-signature": makeBaseV2PaymentHeader("2000") },
+      }),
+      env
+    );
+    assert.equal(badRes.status, 400);
+  }
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 1);
+});
+
+test("Paid GET /api/v1/youtube-transcript extracts balanced player JSON, parses <text>/<p> captions, handles captionless videos, and returns 4xx before settlement on bad/missing videos", async () => {
+  // Include tricky nested braces inside strings to test balanced-brace JSON extraction!
+  const playerObj = {
+    playabilityStatus: { status: "OK" },
+    videoDetails: {
+      videoId: "dQw4w9WgXcQ",
+      title: "Demo {With Braces} & Entities",
+      author: "Agent Labs",
+      channelId: "UC1234567890",
+      lengthSeconds: "213",
+      viewCount: "1234567",
+      shortDescription: "Contains \"quoted {braces}\" and escapes \\\"inside\\\" description.",
+      keywords: ["x402", "ai"],
+    },
+    captions: {
+      playerCaptionsTracklistRenderer: {
+        captionTracks: [
+          {
+            baseUrl: "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=es",
+            name: { simpleText: "Spanish" },
+            languageCode: "es",
+            isTranslatable: true,
+          },
+          {
+            baseUrl: "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en&kind=asr",
+            name: { simpleText: "English (auto)" },
+            languageCode: "en",
+            kind: "asr",
+            isTranslatable: true,
+          },
+          {
+            baseUrl: "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en",
+            name: { simpleText: "English" },
+            languageCode: "en",
+            isTranslatable: true,
+          },
+        ],
+      },
+    },
+  };
+
+  const noCaptionsPlayer = {
+    playabilityStatus: { status: "OK" },
+    videoDetails: {
+      videoId: "NoCaps12345",
+      title: "Instrumental Track",
+      author: "Music Bot",
+      channelId: "UC9999999999",
+      lengthSeconds: "120",
+      viewCount: "500",
+      shortDescription: "No captions enabled.",
+      keywords: [],
+    },
+  };
+
+  const missingPlayer = {
+    playabilityStatus: {
+      status: "ERROR",
+      reason: "Video unavailable",
+    },
+  };
+
+  const { fetchImpl, calls } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ&hl=en": {
+        body: `<html><script>var ytInitialPlayerResponse = ${JSON.stringify(playerObj)}; var other = {a: 1};</script></html>`,
+      },
+      "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en": {
+        headers: { "content-type": "application/xml" },
+        body: `<?xml version="1.0" encoding="utf-8"?><transcript><text start="0.5" dur="2.25">Hello &amp;#39;world&amp;#39; &amp; welcome</text><text start="2.75" dur="3.0">to x402 agents.</text></transcript>`,
+      },
+      "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=es": {
+        headers: { "content-type": "application/xml" },
+        body: `<?xml version="1.0" encoding="utf-8"?><timedtext format="3"><body><p t="1000" d="2500"><s>Hola</s> <s>mundo</s></p></body></timedtext>`,
+      },
+      "https://www.youtube.com/watch?v=NoCaps12345&hl=en": {
+        body: `<html><script>var ytInitialPlayerResponse = ${JSON.stringify(noCaptionsPlayer)};</script></html>`,
+      },
+      "https://www.youtube.com/watch?v=MissingVid1&hl=en": {
+        body: `<html><script>var ytInitialPlayerResponse = ${JSON.stringify(missingPlayer)};</script></html>`,
+      },
+    },
+  });
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  // 1. youtu.be URL -> selects manual English track over ASR, decodes double-encoded entities
+  const res1 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/youtube-transcript?url=${encodeURIComponent("https://youtu.be/dQw4w9WgXcQ")}`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("5000") },
+    }),
+    env
+  );
+  assert.equal(res1.status, 200);
+  const d1 = await res1.json();
+  assert.equal(d1.video_id, "dQw4w9WgXcQ");
+  assert.equal(d1.title, "Demo {With Braces} & Entities");
+  assert.equal(d1.author, "Agent Labs");
+  assert.equal(d1.length_seconds, 213);
+  assert.equal(d1.view_count, 1234567);
+  assert.equal(d1.transcript_available, true);
+  assert.equal(d1.selected_language, "en");
+  assert.equal(d1.is_auto_generated, false);
+  assert.equal(d1.transcript_text, "Hello 'world' & welcome to x402 agents.");
+  assert.equal(d1.segments.length, 2);
+  assert.equal(d1.segments[0].start, 0.5);
+  assert.equal(d1.word_count, 7);
+  assert.deepEqual(d1.available_languages, ["es", "en"]);
+
+  // 2. shorts URL with lang=es -> parses srv3 <p t="" d=""> format
+  const res2 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/youtube-transcript?url=${encodeURIComponent("https://www.youtube.com/shorts/dQw4w9WgXcQ")}&lang=es`, {
+      headers: { "payment-signature": makeSolanaV2PaymentHeader("5000") },
+    }),
+    env
+  );
+  assert.equal(res2.status, 200);
+  const d2 = await res2.json();
+  assert.equal(d2.selected_language, "es");
+  assert.equal(d2.transcript_text, "Hola mundo");
+  assert.equal(d2.segments[0].start, 1);
+  assert.equal(d2.segments[0].duration, 2.5);
+
+  // 3. Valid video with NO captions returns 200 with metadata + transcript_available: false
+  const res3 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/youtube-transcript?video_id=NoCaps12345`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("5000") },
+    }),
+    env
+  );
+  assert.equal(res3.status, 200);
+  const d3 = await res3.json();
+  assert.equal(d3.title, "Instrumental Track");
+  assert.equal(d3.transcript_available, false);
+  assert.equal(d3.transcript_text, null);
+  assert.deepEqual(d3.segments, []);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 3);
+
+  // 4. Invalid URL (400) and unavailable video (404) MUST NOT settle
+  const badUrl = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/youtube-transcript?url=https://example.com/not-youtube`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("5000") },
+    }),
+    env
+  );
+  assert.equal(badUrl.status, 400);
+
+  const missingRes = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/youtube-transcript?video_id=MissingVid1`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("5000") },
+    }),
+    env
+  );
+  assert.equal(missingRes.status, 404);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 3);
+});
+
+test("Paid GET /api/v1/domain-intel parses DoH DNS, SPF/DMARC, providers, grades A-F, and rejects invalid/NXDOMAIN before settlement", async () => {
+  const dohUrl = (name, type) =>
+    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${type}`;
+
+  const { fetchImpl, calls } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      // Strong domain (cloudflare.example) -> Grade A
+      [dohUrl("cloudflare.example", "A")]: {
+        body: JSON.stringify({ Status: 0, Answer: [{ type: 1, data: "104.16.132.229" }] }),
+      },
+      [dohUrl("cloudflare.example", "AAAA")]: {
+        body: JSON.stringify({ Status: 0, Answer: [{ type: 28, data: "2606:4700::6810:84e5" }] }),
+      },
+      [dohUrl("cloudflare.example", "MX")]: {
+        body: JSON.stringify({ Status: 0, Answer: [{ type: 15, data: "10 aspmx.l.google.com." }] }),
+      },
+      [dohUrl("cloudflare.example", "NS")]: {
+        body: JSON.stringify({ Status: 0, Answer: [{ type: 2, data: "ns3.cloudflare.com." }] }),
+      },
+      [dohUrl("cloudflare.example", "TXT")]: {
+        body: JSON.stringify({
+          Status: 0,
+          Answer: [{ type: 16, data: '"v=spf1 include:_spf.google.com " "-all"' }],
+        }),
+      },
+      [dohUrl("_dmarc.cloudflare.example", "TXT")]: {
+        body: JSON.stringify({
+          Status: 0,
+          Answer: [{ type: 16, data: '"v=DMARC1; p=reject; rua=mailto:dmarc@cloudflare.example"' }],
+        }),
+      },
+      // Weak domain (weakmail.example) -> Grade F (no SPF, no DMARC, Vercel hosting)
+      [dohUrl("weakmail.example", "A")]: {
+        body: JSON.stringify({ Status: 0, Answer: [{ type: 1, data: "76.76.21.21" }] }),
+      },
+      [dohUrl("weakmail.example", "AAAA")]: { body: JSON.stringify({ Status: 0 }) },
+      [dohUrl("weakmail.example", "MX")]: {
+        body: JSON.stringify({ Status: 0, Answer: [{ type: 15, data: "10 mail.protonmail.ch." }] }),
+      },
+      [dohUrl("weakmail.example", "NS")]: {
+        body: JSON.stringify({ Status: 0, Answer: [{ type: 2, data: "ns-100.awsdns-12.com." }] }),
+      },
+      [dohUrl("weakmail.example", "TXT")]: { body: JSON.stringify({ Status: 0 }) },
+      [dohUrl("_dmarc.weakmail.example", "TXT")]: { body: JSON.stringify({ Status: 3 }) },
+      // NXDOMAIN domain
+      [dohUrl("definitely-missing.example", "A")]: { body: JSON.stringify({ Status: 3 }) },
+      [dohUrl("definitely-missing.example", "AAAA")]: { body: JSON.stringify({ Status: 3 }) },
+      [dohUrl("definitely-missing.example", "MX")]: { body: JSON.stringify({ Status: 3 }) },
+      [dohUrl("definitely-missing.example", "NS")]: { body: JSON.stringify({ Status: 3 }) },
+      [dohUrl("definitely-missing.example", "TXT")]: { body: JSON.stringify({ Status: 3 }) },
+      [dohUrl("_dmarc.definitely-missing.example", "TXT")]: { body: JSON.stringify({ Status: 3 }) },
+    },
+  });
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  // 1. Cleans https:// prefix and trailing path, grades A
+  const res1 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/domain-intel?domain=${encodeURIComponent("https://Cloudflare.Example/pricing?x=1")}`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res1.status, 200);
+  const d1 = await res1.json();
+  assert.equal(d1.domain, "cloudflare.example");
+  assert.equal(d1.email_security_grade, "A");
+  assert.equal(d1.email_security_score, 100);
+  assert.deepEqual(d1.issues, []);
+  assert.equal(d1.email_security.spf.all_mechanism, "-all");
+  assert.equal(d1.email_security.dmarc.policy, "reject");
+  assert.ok(d1.providers.dns.includes("Cloudflare"));
+  assert.ok(d1.providers.hosting.includes("Cloudflare"));
+  assert.ok(d1.providers.email.includes("Google Workspace"));
+
+  // 2. Weak domain -> Grade F + Route53/Vercel/Proton detection
+  const res2 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/domain-intel?domain=weakmail.example`, {
+      headers: { "payment-signature": makeSolanaV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res2.status, 200);
+  const d2 = await res2.json();
+  assert.equal(d2.email_security_grade, "F");
+  assert.ok(d2.issues.length >= 2);
+  assert.ok(d2.providers.dns.includes("AWS Route53"));
+  assert.ok(d2.providers.hosting.includes("Vercel"));
+  assert.ok(d2.providers.email.includes("Proton"));
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 2);
+
+  // 3. Invalid domain (400) & NXDOMAIN (404) MUST NOT settle
+  for (const invalid of ["localhost", "127.0.0.1", "not_a_domain", "internal.local"]) {
+    const bad = await worker.fetch(
+      new Request(`${TEST_ORIGIN}/api/v1/domain-intel?domain=${encodeURIComponent(invalid)}`, {
+        headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+      }),
+      env
+    );
+    assert.equal(bad.status, 400, `Expected 400 for invalid domain '${invalid}'`);
+  }
+
+  const nxRes = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/domain-intel?domain=definitely-missing.example`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(nxRes.status, 404);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 2);
+});
+
+test("Paid GET /api/v1/github-repo aggregates repo metadata, languages %, latest release, health score, and skips settlement on 400/404", async () => {
+  const recentIso = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  const oldIso = new Date(Date.now() - 500 * 86_400_000).toISOString();
+
+  const { fetchImpl, calls } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      "https://api.github.com/repos/coinbase/x402": {
+        body: JSON.stringify({
+          full_name: "coinbase/x402",
+          name: "x402",
+          owner: { login: "coinbase" },
+          html_url: "https://github.com/coinbase/x402",
+          homepage: "https://x402.org",
+          description: "A payments protocol for the internet.",
+          stargazers_count: 4500,
+          forks_count: 620,
+          subscribers_count: 90,
+          open_issues_count: 35,
+          default_branch: "main",
+          language: "TypeScript",
+          license: { spdx_id: "Apache-2.0", name: "Apache License 2.0" },
+          topics: ["x402", "payments", "usdc"],
+          archived: false,
+          fork: false,
+          created_at: "2025-04-01T00:00:00Z",
+          updated_at: recentIso,
+          pushed_at: recentIso,
+        }),
+      },
+      "https://api.github.com/repos/coinbase/x402/releases/latest": {
+        body: JSON.stringify({
+          tag_name: "v2.1.0",
+          name: "v2.1.0",
+          published_at: recentIso,
+          html_url: "https://github.com/coinbase/x402/releases/tag/v2.1.0",
+          prerelease: false,
+        }),
+      },
+      "https://api.github.com/repos/coinbase/x402/languages": {
+        body: JSON.stringify({ TypeScript: 75000, Go: 20000, Python: 5000 }),
+      },
+      "https://api.github.com/repos/oldorg/legacy-fork": {
+        body: JSON.stringify({
+          full_name: "oldorg/legacy-fork",
+          name: "legacy-fork",
+          owner: { login: "oldorg" },
+          html_url: "https://github.com/oldorg/legacy-fork",
+          description: null,
+          stargazers_count: 3,
+          forks_count: 0,
+          open_issues_count: 0,
+          language: "JavaScript",
+          license: null,
+          topics: [],
+          archived: true,
+          fork: true,
+          pushed_at: oldIso,
+        }),
+      },
+      "https://api.github.com/repos/oldorg/legacy-fork/releases/latest": {
+        status: 404,
+        body: JSON.stringify({ message: "Not Found" }),
+      },
+      "https://api.github.com/repos/oldorg/legacy-fork/languages": {
+        body: JSON.stringify({ JavaScript: 1000 }),
+      },
+      "https://api.github.com/repos/ghost/does-not-exist": {
+        status: 404,
+        body: JSON.stringify({ message: "Not Found" }),
+      },
+    },
+  });
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  // 1. Accepts full GitHub URL and computes language breakdown + high health score
+  const res1 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/github-repo?repo=${encodeURIComponent("https://github.com/coinbase/x402.git")}`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res1.status, 200);
+  const d1 = await res1.json();
+  assert.equal(d1.repo, "coinbase/x402");
+  assert.equal(d1.stars, 4500);
+  assert.equal(d1.forks, 620);
+  assert.equal(d1.open_issues, 35);
+  assert.equal(d1.archived, false);
+  assert.equal(d1.is_fork, false);
+  assert.equal(d1.license.spdx_id, "Apache-2.0");
+  assert.deepEqual(d1.language_breakdown_pct, { TypeScript: 75, Go: 20, Python: 5 });
+  assert.equal(d1.latest_release.tag_name, "v2.1.0");
+  assert.ok(d1.days_since_push >= 1.5 && d1.days_since_push <= 2.5);
+  assert.equal(d1.activity_health_score, 100);
+  assert.ok(d1.signals.includes("active_commits_7d"));
+  assert.ok(d1.signals.includes("recent_release"));
+
+  // 2. Archived fork gets low health score + signals, handles 404 latest_release cleanly
+  const res2 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/github-repo?repo=oldorg/legacy-fork`, {
+      headers: { "payment-signature": makeSolanaV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res2.status, 200);
+  const d2 = await res2.json();
+  assert.equal(d2.archived, true);
+  assert.equal(d2.is_fork, true);
+  assert.equal(d2.latest_release, null);
+  assert.ok(d2.activity_health_score <= 25);
+  assert.ok(d2.signals.includes("archived_repository"));
+  assert.ok(d2.signals.includes("forked_repository"));
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 2);
+
+  // 3. Invalid repo slug (400) & non-existent repo (404) MUST NOT settle
+  const badRepo = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/github-repo?repo=just-one-part`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(badRepo.status, 400);
+
+  const notFound = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/github-repo?repo=ghost/does-not-exist`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(notFound.status, 404);
   assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 2);
 });
