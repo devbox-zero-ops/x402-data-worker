@@ -45,6 +45,7 @@ export function buildWellKnownX402(origin, config, solanaFeePayer) {
       openapi: `${origin}/openapi.json`,
       llms_txt: `${origin}/llms.txt`,
       mcp: `${origin}/mcp`,
+      well_known_mcp: `${origin}/.well-known/mcp.json`,
       health: `${origin}/health`,
       directory: `${origin}/`,
     },
@@ -67,6 +68,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
   const paymentExtension = (route) => ({
     protocols: ["x402"],
     x402Version: 2,
+    pricingMode: "fixed",
     price: route.priceUsd,
     currency: "USDC",
     amountAtomic: route.amountAtomic,
@@ -92,6 +94,9 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
   const youtubeRoute = routeById["youtube-transcript"];
   const domainIntelRoute = routeById["domain-intel"];
   const githubRepoRoute = routeById["github-repo"];
+  const tokenSafetyRoute = routeById["token-safety"];
+  const packageAuditRoute = routeById["package-audit"];
+  const x402ProbeRoute = routeById["x402-probe"];
 
   return {
     openapi: "3.1.0",
@@ -99,6 +104,8 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
       title: config.serviceName,
       version: SERVICE_VERSION,
       description: config.serviceDescription,
+      "x-guidance":
+        `Autonomous agent execution guide: All ${PAID_ROUTES.length} /api/v1/* endpoints are zero-KYC pay-per-call x402 v2 resources priced at $0.002-$0.01 USDC (fixed pricing) and settled on Base (${config.baseNetworkV2}) or Solana (${config.solanaNetworkV2}) via PayAI Facilitator (${config.facilitatorUrl}). Call any paid route unpaid to inspect the HTTP 402 PAYMENT-REQUIRED challenge, then retry with PAYMENT-SIGNATURE (or use @x402/fetch / AgentCash). Prefer native MCP Streamable HTTP at ${origin}/mcp (manifest at ${origin}/.well-known/mcp.json) to discover all ${PAID_ROUTES.length} tools for free via tools/list and execute paid tools/call with params._meta["x402/payment"]. Safety guarantee: invalid inputs, SSRF blocks, not-found resources (4xx), and upstream errors (5xx) are returned before settlement with zero USDC charge.`,
       contact: {
         name: "DevBox ZeroOps",
         email: "chenweiyi0827@gmail.com",
@@ -148,6 +155,9 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
       { name: "youtube", description: "YouTube video metadata and caption transcript extraction" },
       { name: "dns", description: "Cloudflare DNS-over-HTTPS records, SPF/DMARC parsing, and provider detection" },
       { name: "github", description: "GitHub public repository statistics, releases, languages, and health scoring" },
+      { name: "token-safety", description: "Multi-chain token security, honeypot, tax, and liquidity checks via DexScreener + GoPlus/RugCheck" },
+      { name: "package-audit", description: "npm and PyPI supply-chain metadata, Google OSV vulnerabilities, and typosquat detection" },
+      { name: "x402", description: "Live x402 HTTP 402 payment header, accepts[], and Bazaar compliance probing" },
       { name: "extract", description: "Structured entity, metadata, and JSON-LD extraction" },
     ],
     paths: {
@@ -184,6 +194,24 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           },
         },
       },
+      "/.well-known/mcp.json": {
+        get: {
+          operationId: "getWellKnownMcp",
+          summary: "Machine-readable MCP server discovery manifest advertising transport, x402 auth, and all 20 tools",
+          tags: ["discovery", "mcp"],
+          security: [],
+          responses: {
+            "200": {
+              description: "Standard /.well-known/mcp.json server discovery manifest",
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                },
+              },
+            },
+          },
+        },
+      },
       "/llms.txt": {
         get: {
           operationId: "getLlmsTxt",
@@ -207,7 +235,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           operationId: "getMcpInfo",
           summary: "MCP Streamable HTTP server info, tool catalog summary, and client setup snippet",
           description:
-            "Returns Streamable HTTP Model Context Protocol (MCP) server metadata, supported protocol versions, list of all 17 x402-monetized tools, and a ready-to-paste claude_desktop_config mcpServers snippet.",
+            `Returns Streamable HTTP Model Context Protocol (MCP) server metadata, supported protocol versions, list of all ${PAID_ROUTES.length} x402-monetized tools, and a ready-to-paste claude_desktop_config mcpServers snippet.`,
           tags: ["discovery", "mcp"],
           security: [],
           responses: {
@@ -223,7 +251,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
         },
         post: {
           operationId: "postMcpJsonRpc",
-          summary: "Native Streamable HTTP MCP JSON-RPC 2.0 server (17 x402 USDC tools)",
+          summary: `Native Streamable HTTP MCP JSON-RPC 2.0 server (${PAID_ROUTES.length} x402 USDC tools)`,
           description:
             "Stateless MCP Streamable HTTP JSON-RPC 2.0 endpoint (protocolVersion 2025-03-26 with 2024-11-05 negotiation). Discovery methods (initialize, notifications/initialized, ping, tools/list) are 100% free. Paid tools/call executions handle x402 Base/Solana USDC settlement in-band via params._meta['x402/payment'] (@x402/mcp) or HTTP PAYMENT-SIGNATURE / X-PAYMENT headers.",
           tags: ["discovery", "mcp"],
@@ -1051,11 +1079,148 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
           },
         },
       },
+      "/api/v1/token-safety": {
+        get: {
+          operationId: "getTokenSafety",
+          summary: tokenSafetyRoute.summary,
+          description: tokenSafetyRoute.description,
+          tags: tokenSafetyRoute.tags,
+          security: [{ x402Payment: [] }],
+          "x-payment-info": paymentExtension(tokenSafetyRoute),
+          parameters: [
+            {
+              name: "address",
+              in: "query",
+              required: true,
+              description: "EVM 0x contract address or Solana Base58 token mint address",
+              schema: { type: "string" },
+              example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            },
+            {
+              name: "chain",
+              in: "query",
+              required: false,
+              description: "Blockchain network (base, ethereum, arbitrum, optimism, polygon, bsc, solana; default base)",
+              schema: {
+                type: "string",
+                enum: ["base", "ethereum", "arbitrum", "optimism", "polygon", "bsc", "solana"],
+                default: "base",
+              },
+              example: "base",
+            },
+          ],
+          responses: {
+            "200": {
+              description: "DexScreener liquidity metrics, GoPlus/RugCheck security flags, 0-100 safety score, risk level, and warnings",
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                  example: tokenSafetyRoute.bazaar.info.output.example,
+                },
+              },
+            },
+            "402": { description: "Payment Required (x402 v2 PAYMENT-REQUIRED header and JSON body)" },
+            "400": { description: "Invalid token address or unsupported chain (not settled)" },
+            "404": { description: "Token not found on DexScreener or security oracle (not settled)" },
+          },
+        },
+      },
+      "/api/v1/package-audit": {
+        get: {
+          operationId: "auditPackage",
+          summary: packageAuditRoute.summary,
+          description: packageAuditRoute.description,
+          tags: packageAuditRoute.tags,
+          security: [{ x402Payment: [] }],
+          "x-payment-info": paymentExtension(packageAuditRoute),
+          parameters: [
+            {
+              name: "name",
+              in: "query",
+              required: true,
+              description: "Public npm or PyPI package name",
+              schema: { type: "string" },
+              example: "lodash",
+            },
+            {
+              name: "ecosystem",
+              in: "query",
+              required: false,
+              description: "Package ecosystem (npm or pypi; default npm)",
+              schema: { type: "string", enum: ["npm", "pypi"], default: "npm" },
+              example: "npm",
+            },
+            {
+              name: "version",
+              in: "query",
+              required: false,
+              description: "Optional specific package version to audit (defaults to latest)",
+              schema: { type: "string" },
+              example: "4.17.20",
+            },
+          ],
+          responses: {
+            "200": {
+              description: "Package registry metadata, Google OSV vulnerabilities, typosquat warnings, health score (0-100), and risk level",
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                  example: packageAuditRoute.bazaar.info.output.example,
+                },
+              },
+            },
+            "402": { description: "Payment Required (x402 v2 PAYMENT-REQUIRED header and JSON body)" },
+            "400": { description: "Invalid package name, ecosystem, or version (not settled)" },
+            "404": { description: "Package or version not found on registry (not settled)" },
+          },
+        },
+      },
+      "/api/v1/x402-probe": {
+        get: {
+          operationId: "probeX402Endpoint",
+          summary: x402ProbeRoute.summary,
+          description: x402ProbeRoute.description,
+          tags: x402ProbeRoute.tags,
+          security: [{ x402Payment: [] }],
+          "x-payment-info": paymentExtension(x402ProbeRoute),
+          parameters: [
+            {
+              name: "url",
+              in: "query",
+              required: true,
+              description: "Public http:// or https:// x402 endpoint URL to probe",
+              schema: { type: "string", format: "uri" },
+              example: "https://x402-data-worker.onrender.com/api/v1/crypto-primary?symbol=BTC",
+            },
+            {
+              name: "method",
+              in: "query",
+              required: false,
+              description: "HTTP method for unpaid probe (GET or POST; default GET)",
+              schema: { type: "string", enum: ["GET", "POST"], default: "GET" },
+              example: "GET",
+            },
+          ],
+          responses: {
+            "200": {
+              description: "Live x402 probe latency, parsed challenge headers/body, accepts[] validation, Bazaar audit, and 0-100 compliance score",
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                  example: x402ProbeRoute.bazaar.info.output.example,
+                },
+              },
+            },
+            "402": { description: "Payment Required (x402 v2 PAYMENT-REQUIRED header and JSON body)" },
+            "400": { description: "Missing/invalid URL, SSRF-blocked target, or invalid method (not settled)" },
+          },
+        },
+      },
     },
   };
 }
 
-export async function handleHealth(config, fetchImpl = fetch) {
+export async function handleHealth(config, fetchImpl = fetch, telemetry = null) {
   const started = Date.now();
   let reachable = false;
   let status = 0;
@@ -1128,6 +1293,7 @@ export async function handleHealth(config, fetchImpl = fetch) {
             payTo: config.solanaPayTo,
           },
         },
+        ...(telemetry ? { telemetry: telemetry.getSnapshot() } : {}),
       },
       null,
       2
@@ -1201,6 +1367,7 @@ function renderDirectoryHtml(origin, config, solanaFeePayer) {
     </div>
     <div class="links">
       <a href="/.well-known/x402">/.well-known/x402</a>
+      <a href="/.well-known/mcp.json">/.well-known/mcp.json</a>
       <a href="/openapi.json">/openapi.json</a>
       <a href="/llms.txt">/llms.txt</a>
       <a href="/mcp">/mcp</a>
@@ -1274,6 +1441,7 @@ export async function handleDirectory(request, config, fetchImpl = fetch) {
     facilitator: config.facilitatorUrl,
     discovery: {
       well_known: `${origin}/.well-known/x402`,
+      well_known_mcp: `${origin}/.well-known/mcp.json`,
       openapi: `${origin}/openapi.json`,
       llms_txt: `${origin}/llms.txt`,
       mcp: `${origin}/mcp`,
@@ -1320,6 +1488,9 @@ export async function handleDirectory(request, config, fetchImpl = fetch) {
       youtube_transcript_curl: `curl -i "${origin}/api/v1/youtube-transcript?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ&lang=en"`,
       domain_intel_curl: `curl -i "${origin}/api/v1/domain-intel?domain=cloudflare.com"`,
       github_repo_curl: `curl -i "${origin}/api/v1/github-repo?repo=coinbase/x402"`,
+      token_safety_curl: `curl -i "${origin}/api/v1/token-safety?address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913&chain=base"`,
+      package_audit_curl: `curl -i "${origin}/api/v1/package-audit?name=lodash&ecosystem=npm&version=4.17.20"`,
+      x402_probe_curl: `curl -i "${origin}/api/v1/x402-probe?url=${encodeURIComponent(`${origin}/api/v1/crypto-primary?symbol=BTC`)}"`,
       mcp_tools_list_curl: `curl -s -X POST "${origin}/mcp" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'`,
     },
   };
@@ -1403,10 +1574,11 @@ export function buildLlmsTxt(origin, config, solanaFeePayer) {
     "## Free Discovery & Machine-Readable Specs",
     "",
     `- [API Directory (HTML & JSON)](${origin}/): Human & machine catalog (\`${origin}/?format=json\`)`,
-    `- [OpenAPI 3.1.0 Spec](${origin}/openapi.json): Full schema for all ${PAID_ROUTES.length + 5} routes with \`x-payment-info\` and \`security: []\` on free routes`,
+    `- [OpenAPI 3.1.0 Spec](${origin}/openapi.json): Full schema for all ${PAID_ROUTES.length + 6} routes with \`info["x-guidance"]\`, \`x-payment-info\`, and \`security: []\` on free routes`,
     `- [x402 Bazaar Manifest](${origin}/.well-known/x402): Standard x402 discovery manifest with per-route accepts & Bazaar schemas`,
+    `- [MCP Discovery Manifest](${origin}/.well-known/mcp.json): Standard machine-readable MCP server discovery manifest advertising transport, x402 auth, and all ${PAID_ROUTES.length} tools`,
     `- [MCP Streamable HTTP Server](${origin}/mcp): Native JSON-RPC 2.0 MCP endpoint (\`POST /mcp\`, info at \`GET /mcp\`) exposing all ${PAID_ROUTES.length} paid tools (free \`initialize\` & \`tools/list\`; x402 USDC via \`params._meta["x402/payment"]\` or \`PAYMENT-SIGNATURE\` header)`,
-    `- [Health Check](${origin}/health): Live service health and PayAI Facilitator connectivity check`,
+    `- [Health Check](${origin}/health): Live service health, PayAI Facilitator connectivity check, and zero-PII traffic telemetry`,
     `- [LLMs Catalog](${origin}/llms.txt): This concise llmstxt.org document`,
     "",
     `## Paid Endpoints (${PAID_ROUTES.length} USDC Pay-Per-Call Routes)`,

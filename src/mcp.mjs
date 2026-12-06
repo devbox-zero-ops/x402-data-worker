@@ -62,6 +62,15 @@ const PARAM_SCHEMA_OVERRIDES = Object.freeze({
       description: "Key separator used when flattening nested objects (default '.').",
     },
   },
+  "token-safety": {
+    chain: { default: "base" },
+  },
+  "package-audit": {
+    ecosystem: { default: "npm" },
+  },
+  "x402-probe": {
+    method: { default: "GET" },
+  },
 });
 
 export function routeIdToToolName(routeId) {
@@ -389,7 +398,7 @@ async function dispatchJsonRpcMessage(msg, incomingRequest, context) {
           version: SERVICE_VERSION,
         },
         instructions:
-          `Zero-KYC x402 pay-per-call data cleaning, web/SEO/security auditing, prompt-injection scanning, crypto spot/OHLCV/orderbook, DeFi yields, EVM/Solana wallets, YouTube transcripts, DNS domain intel, and GitHub repo analytics (${PAID_ROUTES.length} tools). Discovery (GET /mcp, initialize, ping, tools/list) is 100% free. Paid tools/call executions settle per call in Base USDC (${config.baseNetworkV2}) or Solana USDC (${config.solanaNetworkV2}) via PayAI Facilitator (${config.facilitatorUrl}). Provide x402 payment authorization via params._meta["x402/payment"] (standard @x402/mcp JSON payload or base64 string) or HTTP PAYMENT-SIGNATURE / X-PAYMENT header. Unpaid calls return an x402 v2 payment challenge in _meta["x402/payment-required"] and structured JSON text; invalid inputs (4xx) and upstream errors (5xx) are never settled.`,
+          `Zero-KYC x402 pay-per-call data cleaning, web/SEO/security auditing, prompt-injection scanning, crypto spot/OHLCV/orderbook, DeFi yields, EVM/Solana wallets, multi-chain token safety, npm/PyPI OSV package vulnerability audits, live x402 compliance probing, YouTube transcripts, DNS domain intel, and GitHub repo analytics (${PAID_ROUTES.length} tools). Discovery (GET /mcp, GET /.well-known/mcp.json, initialize, ping, tools/list) is 100% free. Paid tools/call executions settle per call in Base USDC (${config.baseNetworkV2}) or Solana USDC (${config.solanaNetworkV2}) via PayAI Facilitator (${config.facilitatorUrl}). Provide x402 payment authorization via params._meta["x402/payment"] (standard @x402/mcp JSON payload or base64 string) or HTTP PAYMENT-SIGNATURE / X-PAYMENT header. Unpaid calls return an x402 v2 payment challenge in _meta["x402/payment-required"] and structured JSON text; invalid inputs (4xx) and upstream errors (5xx) are never settled.`,
       }),
       status: 200,
     };
@@ -470,12 +479,69 @@ export function handleMcpGet(request, config) {
       directory: `${origin}/`,
       openapi: `${origin}/openapi.json`,
       well_known_x402: `${origin}/.well-known/x402`,
+      well_known_mcp: `${origin}/.well-known/mcp.json`,
       llms_txt: `${origin}/llms.txt`,
       health: `${origin}/health`,
     },
   };
 
   return new Response(JSON.stringify(info, null, 2), {
+    status: 200,
+    headers: {
+      ...CORS_HEADERS,
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "public, max-age=60",
+    },
+  });
+}
+
+export function buildWellKnownMcp(origin, config) {
+  return {
+    name: "io.github.devbox-zero-ops/x402-data-worker",
+    version: SERVICE_VERSION,
+    description: config.serviceDescription,
+    endpoint: `${origin}/mcp`,
+    transport: "streamable-http",
+    protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS],
+    authentication: {
+      type: "x402",
+      x402Version: 2,
+      currency: "USDC",
+      facilitator: config.facilitatorUrl,
+      networks: [config.baseNetworkV2, config.solanaNetworkV2],
+      discovery_free: true,
+    },
+    websiteUrl: origin,
+    icons: [
+      {
+        src: `${origin}/icon.svg`,
+        mimeType: "image/svg+xml",
+      },
+    ],
+    tools_count: PAID_ROUTES.length,
+    tools: PAID_ROUTES.map((route) => ({
+      name: routeIdToToolName(route.id),
+      description: route.summary,
+      method: route.method,
+      path: route.path,
+      price_usd: route.priceUsd,
+      amount_atomic: route.amountAtomic,
+      currency: "USDC",
+    })),
+    links: {
+      directory: `${origin}/`,
+      mcp: `${origin}/mcp`,
+      openapi: `${origin}/openapi.json`,
+      well_known_x402: `${origin}/.well-known/x402`,
+      llms_txt: `${origin}/llms.txt`,
+      health: `${origin}/health`,
+    },
+  };
+}
+
+export function handleWellKnownMcp(request, config) {
+  const origin = getOrigin(request, config);
+  return new Response(JSON.stringify(buildWellKnownMcp(origin, config), null, 2), {
     status: 200,
     headers: {
       ...CORS_HEADERS,

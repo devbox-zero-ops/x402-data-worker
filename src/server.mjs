@@ -1,15 +1,20 @@
 import http from "node:http";
+import { normalizeTelemetryPath } from "./telemetry.mjs";
 import worker from "./worker.mjs";
 
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "0.0.0.0";
 
 const server = http.createServer(async (req, res) => {
-  try {
-    const protocol = req.headers["x-forwarded-proto"] || "http";
-    const reqHost = req.headers["x-forwarded-host"] || req.headers.host || `localhost:${port}`;
-    const url = `${protocol}://${reqHost}${req.url || "/"}`;
+  const startedAt = Date.now();
+  const method = (req.method || "GET").toUpperCase();
+  const protocol = req.headers["x-forwarded-proto"] || "http";
+  const reqHost = req.headers["x-forwarded-host"] || req.headers.host || `localhost:${port}`;
+  const url = `${protocol}://${reqHost}${req.url || "/"}`;
+  const pathname = normalizeTelemetryPath(req.url || "/");
+  let hasPayment = false;
 
+  try {
     const headers = new Headers();
     for (const [key, val] of Object.entries(req.headers)) {
       if (val === undefined) continue;
@@ -19,8 +24,9 @@ const server = http.createServer(async (req, res) => {
         headers.set(key, val);
       }
     }
+    hasPayment = Boolean(headers.get("payment-signature") || headers.get("x-payment"));
 
-    const hasBody = !["GET", "HEAD"].includes((req.method || "GET").toUpperCase());
+    const hasBody = !["GET", "HEAD"].includes(method);
     let body = undefined;
     if (hasBody) {
       const chunks = [];
@@ -31,7 +37,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     const webRequest = new Request(url, {
-      method: req.method || "GET",
+      method,
       headers,
       body,
     });
@@ -45,10 +51,36 @@ const server = http.createServer(async (req, res) => {
 
     const ab = await webResponse.arrayBuffer();
     res.end(Buffer.from(ab));
+
+    if (pathname !== "/health") {
+      console.log(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          method,
+          path: pathname,
+          status: webResponse.status,
+          ms: Date.now() - startedAt,
+          has_payment: hasPayment,
+        })
+      );
+    }
   } catch (err) {
     res.statusCode = 500;
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.end(JSON.stringify({ error: err?.message || "Internal Server Error" }));
+
+    if (pathname !== "/health") {
+      console.log(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          method,
+          path: pathname,
+          status: 500,
+          ms: Date.now() - startedAt,
+          has_payment: hasPayment,
+        })
+      );
+    }
   }
 });
 

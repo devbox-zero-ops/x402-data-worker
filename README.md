@@ -1,6 +1,8 @@
 # x402 Data & Web Extraction API (`x402-data-worker`)
 
-Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API + native **Streamable HTTP MCP Server** (`v1.4.0`, 17 paid USDC routes + free `GET /llms.txt` & `GET/POST /mcp`, 22 OpenAPI paths) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, DeFiLlama yield rankings, multi-chain EVM & Solana wallet balances, YouTube transcripts, DNS/SPF/DMARC domain intel, and GitHub repo analytics. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
+[![mcptry](https://mcptry.com/badge/io.github.devbox-zero-ops/x402-data-worker)](https://mcptry.com/servers/io.github.devbox-zero-ops/x402-data-worker)
+
+Zero-KYC, zero-dependency, 24/7 **x402 pay-per-call** API + native **Streamable HTTP MCP Server** (`v1.5.0`, 20 paid USDC routes + free `GET /llms.txt`, `GET /.well-known/mcp.json`, & `GET/POST /mcp`, 26 OpenAPI paths) for deterministic CSV/JSON cleaning, SSRF-safe HTML table/metadata/SEO/security site audits, prompt-injection & leaked-secret scanning, HTML-to-Markdown conversion, RSS/Atom-to-JSON normalization, multi-venue crypto spot/OHLCV/L2 orderbook analytics, DeFiLlama yield rankings, multi-chain EVM & Solana wallet balances, multi-chain token safety (DexScreener + GoPlus/RugCheck), npm/PyPI OSV supply-chain package audits, live x402 endpoint compliance probing, YouTube transcripts, DNS/SPF/DMARC domain intel, and GitHub repo analytics. Settled directly in **Base USDC (`eip155:8453`)** and **Solana USDC (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`)** via **`https://facilitator.payai.network`**.
 
 Live Production Origin: **`https://x402-data-worker.onrender.com`** · Indexed on **`x402scan.com`** & **`402directory.com`**.
 
@@ -19,12 +21,13 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/` | JSON & HTML API directory, pricing table, wallet info, and client snippets |
-| `GET` | `/health` | Live service health + PayAI Facilitator `/supported` connectivity check |
+| `GET` | `/health` | Live service health, PayAI Facilitator `/supported` check, and zero-PII per-instance traffic telemetry |
 | `GET` | `/.well-known/x402` | Standard machine-readable x402 Bazaar / `x402scan.com` discovery manifest |
+| `GET` | `/.well-known/mcp.json` | Standard machine-readable MCP server discovery manifest (`streamable-http`, x402 auth, 20 tools) |
 | `GET` | `/favicon.ico` | Binary 16x16 32-bit RGBA ICO (`image/x-icon`; vector SVG remains at `/icon.svg`) |
-| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `x-payment-info` metadata, contact info, and JSON schemas (22/22 paths) |
+| `GET` | `/openapi.json` | OpenAPI 3.1.0 schema with `info["x-guidance"]`, `x-payment-info` (`pricingMode: "fixed"`), contact info, and JSON schemas (26/26 paths) |
 | `GET` | `/llms.txt` | Standard `llmstxt.org` concise plain-text AI-agent catalog with pricing, schemas, and `curl` examples |
-| `GET` | `/mcp` | Streamable HTTP MCP server info, 17-tool catalog summary, and ready-to-paste `claude_desktop_config` snippet |
+| `GET` | `/mcp` | Streamable HTTP MCP server info, 20-tool catalog summary, and ready-to-paste `claude_desktop_config` snippet |
 | `POST` | `/mcp` | Native Streamable HTTP MCP JSON-RPC 2.0 server (`initialize`, `ping`, `tools/list` free; `tools/call` settles via x402 USDC) |
 
 ### Paid Pay-Per-Call (`HTTP 402` when unpaid)
@@ -47,10 +50,13 @@ Compatible with **Cloudflare Workers**, **Vercel Edge Functions**, and **Node.js
 | `GET` | `/api/v1/youtube-transcript?url=...&lang=en` | `$0.005` | `5000` | Parses YouTube URLs/IDs, extracts balanced-JSON video metadata and best-match caption XML (`<text>` / `<p>`) into clean transcript text, timestamped segments, word count, and available languages |
 | `GET` | `/api/v1/domain-intel?domain=cloudflare.com` | `$0.003` | `3000` | Parallel Cloudflare DoH queries (`A`/`AAAA`/`MX`/`NS`/`TXT`/`_dmarc`), SPF & DMARC parsing, DNS/email/hosting provider detection, and deterministic `A`–`F` email security grade with issues |
 | `GET` | `/api/v1/github-repo?repo=coinbase/x402` | `$0.003` | `3000` | Parallel GitHub public API queries for stars, forks, open issues, language breakdown %, latest release, license, topics, days since push, and deterministic `0-100` activity health score |
+| `GET` | `/api/v1/token-safety?address=0x...&chain=base` | `$0.003` | `3000` | Parallel DexScreener market/liquidity + GoPlus (Base/ETH/ARB/OP/Polygon/BSC) or RugCheck (Solana) security scanner returning honeypot/tax/mintable/proxy flags, `0-100` safety score, risk level, and warnings |
+| `GET` | `/api/v1/package-audit?name=lodash&ecosystem=npm` | `$0.003` | `3000` | Parallel npm/PyPI registry metadata + Google OSV vulnerability scan with top 15 CVEs/GHSAs, fixed versions, deprecation/yanked checks, typosquat warnings, and `0-100` health score |
+| `GET` | `/api/v1/x402-probe?url=...&method=GET` | `$0.002` | `2000` | SSRF-safe unpaid live x402 endpoint compliance probe inspecting HTTP 402 headers, `x402Version`, `accepts[]` validity & USD prices, `extensions.bazaar`, CORS exposure, and `0-100` compliance score |
 
 ## MCP Client Setup (`mcpServers`)
 
-All 17 paid endpoints are natively exposed over **MCP Streamable HTTP** (`protocolVersion: "2025-03-26"`, backwards-compatible with `"2024-11-05"`) at `https://x402-data-worker.onrender.com/mcp` with **zero runtime dependencies**. Discovery (`GET /mcp`, `initialize`, `notifications/initialized`, `ping`, `tools/list`) is 100% free; paid `tools/call` executions support both **`@x402/mcp`** (`params._meta["x402/payment"]`) and standard HTTP headers (`PAYMENT-SIGNATURE` / `X-PAYMENT`).
+All 20 paid endpoints are natively exposed over **MCP Streamable HTTP** (`protocolVersion: "2025-03-26"`, backwards-compatible with `"2024-11-05"`) at `https://x402-data-worker.onrender.com/mcp` (manifest at `https://x402-data-worker.onrender.com/.well-known/mcp.json`) with **zero runtime dependencies**. Discovery (`GET /mcp`, `GET /.well-known/mcp.json`, `initialize`, `notifications/initialized`, `ping`, `tools/list`) is 100% free; paid `tools/call` executions support both **`@x402/mcp`** (`params._meta["x402/payment"]`) and standard HTTP headers (`PAYMENT-SIGNATURE` / `X-PAYMENT`).
 
 Add to Claude Desktop, Cursor, Antigravity, or Codex (`mcpServers`):
 
@@ -65,7 +71,7 @@ Add to Claude Desktop, Cursor, Antigravity, or Codex (`mcpServers`):
 }
 ```
 
-Inspect all 17 tools for free via `curl`:
+Inspect all 20 tools for free via `curl`:
 
 ```bash
 curl -s -X POST "https://x402-data-worker.onrender.com/mcp" \
@@ -107,5 +113,5 @@ PORT=8787 npm start
 ## Registering on x402scan / PayAI Bazaar
 
 1. Deploy the worker to your public HTTPS domain (e.g., `https://x402-data-worker.<subdomain>.workers.dev`).
-2. Verify `GET /health` shows `"status": "ok"`, `GET /llms.txt` lists all 17 paid endpoints, and `GET /.well-known/x402` lists all 17 paid resource URLs.
+2. Verify `GET /health` shows `"status": "ok"` (with live `telemetry`), `GET /llms.txt` lists all 20 paid endpoints, `GET /.well-known/mcp.json` advertises all 20 MCP tools, and `GET /.well-known/x402` lists all 20 paid resource URLs.
 3. Submit your base origin or each paid endpoint URL on `https://www.x402scan.com` (and/or complete a single real `$0.005–$0.01` test payment through PayAI Facilitator so PayAI Bazaar automatically indexes the `extensions.bazaar` metadata!).

@@ -1,9 +1,9 @@
-export const SERVICE_VERSION = "1.4.0";
+export const SERVICE_VERSION = "1.5.0";
 
 export const DEFAULT_CONFIG = Object.freeze({
   serviceName: "x402 Data & Web Extraction API",
   serviceDescription:
-    "Deterministic pay-per-call CSV/JSON cleaning, SSRF-safe HTML table & site SEO/security audits, prompt-injection & secret scanning, RSS/Atom feeds, crypto spot/OHLCV/orderbook microstructure, DeFi yield rankings, EVM & Solana wallet balances, YouTube transcripts, DNS/email security intel, and GitHub repo analytics settled in Base USDC and Solana USDC via PayAI Facilitator.",
+    "Deterministic pay-per-call CSV/JSON cleaning, SSRF-safe HTML table & site SEO/security audits, prompt-injection & secret scanning, RSS/Atom feeds, crypto spot/OHLCV/orderbook microstructure, DeFi yield rankings, EVM & Solana wallet balances, multi-chain token safety (DexScreener + GoPlus/RugCheck), npm/PyPI OSV package vulnerability audits, live x402 endpoint compliance probing, YouTube transcripts, DNS/email security intel, and GitHub repo analytics settled in Base USDC and Solana USDC via PayAI Facilitator.",
   facilitatorUrl: "https://facilitator.payai.network",
   baseNetworkV2: "eip155:8453",
   baseNetworkV1: "base",
@@ -1707,6 +1707,315 @@ export const PAID_ROUTES = Object.freeze([
                   repo: {
                     type: "string",
                     description: "GitHub repository slug ('owner/name') or URL ('https://github.com/owner/name').",
+                  },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "token-safety",
+    method: "GET",
+    path: "/api/v1/token-safety",
+    priceUsd: "0.003",
+    amountAtomic: "3000",
+    summary: "Multi-chain token safety & rug-pull scanner combining DexScreener liquidity with GoPlus (EVM) or RugCheck (Solana)",
+    description:
+      "Queries keyless DexScreener market/liquidity data in parallel with GoPlus Token Security (Base, Ethereum, Arbitrum, Optimism, Polygon, BSC) or RugCheck (Solana). Returns USD price, liquidity, 24h volume, FDV, top DEX, pair age, honeypot/tax/mintable/proxy security flags, deterministic 0-100 safety score, risk level, and warnings.",
+    mimeType: "application/json",
+    tags: ["token-safety", "crypto", "defi", "security", "rugcheck"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "GET",
+          queryParams: {
+            address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            chain: "base",
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            token_name: "USD Coin",
+            symbol: "USDC",
+            chain: "base",
+            address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            price_usd: 1.0,
+            liquidity_usd: 45250000.5,
+            volume_24h_usd: 18400000.25,
+            fdv_usd: 4290000000,
+            pair_count: 30,
+            top_dex: "aerodrome",
+            pair_age_hours: 14500.5,
+            security_flags: {
+              source: "goplus",
+              is_honeypot: false,
+              is_mintable: false,
+              is_proxy: true,
+              is_open_source: true,
+              buy_tax_pct: 0,
+              sell_tax_pct: 0,
+              cannot_sell_all: false,
+              owner_can_change_balance: false,
+              trust_list: true,
+              is_in_cex: true,
+              holder_count: 12500000,
+            },
+            safety_score: 100,
+            risk_level: "low",
+            warnings: [],
+            sources: { dexscreener: true, security_api: "goplus" },
+            timestamp: "2026-12-06T00:00:00.000Z",
+            elapsed_ms: 210,
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method", "queryParams"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["GET"] },
+              queryParams: {
+                type: "object",
+                required: ["address"],
+                properties: {
+                  address: {
+                    type: "string",
+                    description: "EVM 0x contract address or Solana Base58 token mint address.",
+                  },
+                  chain: {
+                    type: "string",
+                    enum: ["base", "ethereum", "arbitrum", "optimism", "polygon", "bsc", "solana"],
+                    description: "Target blockchain network (default base).",
+                  },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "package-audit",
+    method: "GET",
+    path: "/api/v1/package-audit",
+    priceUsd: "0.003",
+    amountAtomic: "3000",
+    summary: "npm & PyPI supply-chain security audit combining registry metadata, Google OSV vulnerabilities, typosquat checks, and 0-100 health score",
+    description:
+      "Queries keyless npm registry or PyPI JSON API in parallel with Google OSV (api.osv.dev) for any public package and optional version. Returns latest/audited version, license, deprecation/yanked status, publish recency, maintainer count, repository URL, top 15 CVE/GHSA vulnerabilities with fixed versions, deterministic typosquat warnings, health score (0-100), and risk level.",
+    mimeType: "application/json",
+    tags: ["package-audit", "security", "osv", "npm", "pypi", "devtools"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "GET",
+          queryParams: {
+            name: "lodash",
+            ecosystem: "npm",
+            version: "4.17.20",
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            ecosystem: "npm",
+            name: "lodash",
+            latest_version: "4.18.1",
+            audited_version: "4.17.20",
+            license: "MIT",
+            deprecated: false,
+            published_at: "2020-08-13T17:19:46.842Z",
+            days_since_publish: 2306.1,
+            maintainers_count: 1,
+            repository_url: "https://github.com/lodash/lodash",
+            vulnerability_count: 4,
+            vulnerabilities: [
+              {
+                id: "GHSA-35jh-r3h4-6jhm",
+                summary: "Command Injection in lodash",
+                severity: "high",
+                aliases: ["CVE-2021-23337"],
+                fixed_in: "4.17.21",
+              },
+            ],
+            typosquat_warnings: [],
+            health_score: 45,
+            risk_level: "high",
+            osv_queried: true,
+            timestamp: "2026-12-06T00:00:00.000Z",
+            elapsed_ms: 185,
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method", "queryParams"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["GET"] },
+              queryParams: {
+                type: "object",
+                required: ["name"],
+                properties: {
+                  name: {
+                    type: "string",
+                    description: "Public npm or PyPI package name (e.g. lodash, @scope/pkg, requests).",
+                  },
+                  ecosystem: {
+                    type: "string",
+                    enum: ["npm", "pypi"],
+                    description: "Package registry ecosystem (default npm).",
+                  },
+                  version: {
+                    type: "string",
+                    description: "Optional specific version to audit (defaults to latest).",
+                  },
+                },
+              },
+            },
+          },
+          output: {
+            type: "object",
+            properties: {
+              type: { type: "string", const: "json" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "x402-probe",
+    method: "GET",
+    path: "/api/v1/x402-probe",
+    priceUsd: "0.002",
+    amountAtomic: "2000",
+    summary: "SSRF-safe live x402 endpoint compliance probe inspecting HTTP 402 headers, accepts[], USDC prices, Bazaar metadata, and 0-100 score",
+    description:
+      "Performs an unpaid SSRF-safe live HTTP probe against any public x402 endpoint (GET or POST). Measures latency, decodes PAYMENT-REQUIRED / X-PAYMENT-REQUIRED headers and JSON 402 bodies, validates x402Version, Base/Solana accepts[] fields, atomic-to-USD pricing, EIP-3009/feePayer extras, CORS headers, and extensions.bazaar discovery completeness, returning a 0-100 compliance score and actionable issues.",
+    mimeType: "application/json",
+    tags: ["x402", "probe", "diagnostics", "compliance", "devtools"],
+    bazaar: {
+      info: {
+        input: {
+          type: "http",
+          method: "GET",
+          queryParams: {
+            url: "https://x402-data-worker.onrender.com/api/v1/crypto-primary?symbol=BTC",
+            method: "GET",
+          },
+          discoverable: true,
+        },
+        output: {
+          type: "json",
+          example: {
+            url: "https://x402-data-worker.onrender.com/api/v1/crypto-primary?symbol=BTC",
+            method: "GET",
+            http_status: 402,
+            is_x402: true,
+            latency_ms: 142,
+            content_type: "application/json; charset=utf-8",
+            x402_version: 2,
+            headers: {
+              payment_required_present: true,
+              x_payment_required_present: false,
+              header_body_consistent: true,
+              cors_exposes_payment_headers: true,
+            },
+            resource: {
+              url: "https://x402-data-worker.onrender.com/api/v1/crypto-primary",
+              description: "Queries Coinbase Exchange, Kraken, and Binance public spot APIs in parallel...",
+              mime_type: "application/json",
+            },
+            accepts_count: 2,
+            accepts: [
+              {
+                index: 0,
+                scheme: "exact",
+                network: "eip155:8453",
+                network_family: "base",
+                amount_atomic: "2000",
+                price_usd: 0.002,
+                asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                pay_to: "0xe4c8739bCC488bD98978CE976511735e0499d432",
+                max_timeout_seconds: 300,
+                extra: { name: "USD Coin", version: "2" },
+                valid: true,
+                issues: [],
+              },
+            ],
+            bazaar: {
+              present: true,
+              has_input: true,
+              has_output: true,
+              has_schema: true,
+            },
+            compliance_score: 100,
+            compliance_grade: "A",
+            issues: [],
+            timestamp: "2026-12-06T00:00:00.000Z",
+          },
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input", "output"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "method", "queryParams"],
+            properties: {
+              type: { type: "string", const: "http" },
+              method: { type: "string", enum: ["GET"] },
+              queryParams: {
+                type: "object",
+                required: ["url"],
+                properties: {
+                  url: {
+                    type: "string",
+                    format: "uri",
+                    description: "Public http:// or https:// x402 endpoint URL to probe.",
+                  },
+                  method: {
+                    type: "string",
+                    enum: ["GET", "POST"],
+                    description: "HTTP method for the unpaid probe (default GET).",
                   },
                 },
               },

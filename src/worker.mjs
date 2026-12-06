@@ -18,13 +18,17 @@ import { FAVICON_ICO_BYTES, FAVICON_SVG } from "./favicon.mjs";
 import { fetchGitHubRepo } from "./github-repo.mjs";
 import { extractDocument, extractPromptScanText } from "./html-extract.mjs";
 import { normalizeJsonPayload } from "./json-normalize.mjs";
-import { handleMcpGet, handleMcpPost } from "./mcp.mjs";
+import { handleMcpGet, handleMcpPost, handleWellKnownMcp } from "./mcp.mjs";
+import { fetchPackageAudit } from "./package-audit.mjs";
 import { scanPromptGuard, summarizePromptGuard } from "./prompt-guard.mjs";
 import { parseFeed } from "./rss-parse.mjs";
 import { auditSite } from "./site-audit.mjs";
 import { fetchSolanaWallet } from "./solana-wallet.mjs";
 import { safeFetchHtml, SsrfBlockedError } from "./ssrf.mjs";
+import { createTelemetry } from "./telemetry.mjs";
+import { fetchTokenSafety } from "./token-safety.mjs";
 import { extractUrlMeta } from "./url-meta.mjs";
+import { probeX402Endpoint } from "./x402-probe.mjs";
 import { CORS_HEADERS, resolveSolanaFeePayer, withX402Payment } from "./x402.mjs";
 import { fetchYouTubeTranscript } from "./youtube-transcript.mjs";
 
@@ -782,6 +786,78 @@ async function handleGitHubRepo(request, config, fetchImpl) {
   }
 }
 
+async function handleTokenSafety(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const address = urlObj.searchParams.get("address");
+  const chain = urlObj.searchParams.get("chain");
+
+  try {
+    const result = await fetchTokenSafety(address, {
+      chain: chain !== null && chain !== "" ? chain : "base",
+      fetchImpl,
+      timeoutMs: Math.min(config.fetchTimeoutMs, 8000),
+    });
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to fetch token safety analysis.",
+        code: err?.code || "token_safety_failed",
+      },
+      err?.status || 502
+    );
+  }
+}
+
+async function handlePackageAudit(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const name = urlObj.searchParams.get("name");
+  const ecosystem = urlObj.searchParams.get("ecosystem");
+  const version = urlObj.searchParams.get("version");
+
+  try {
+    const result = await fetchPackageAudit(name, {
+      ecosystem: ecosystem !== null && ecosystem !== "" ? ecosystem : "npm",
+      version,
+      fetchImpl,
+      timeoutMs: Math.min(config.fetchTimeoutMs, 8000),
+    });
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to audit package.",
+        code: err?.code || "package_audit_failed",
+      },
+      err?.status || 502
+    );
+  }
+}
+
+async function handleX402Probe(request, config, fetchImpl) {
+  const urlObj = new URL(request.url);
+  const targetUrl = urlObj.searchParams.get("url");
+  const method = urlObj.searchParams.get("method");
+
+  try {
+    const result = await probeX402Endpoint(targetUrl, {
+      method: method !== null && method !== "" ? method : "GET",
+      fetchImpl,
+      timeoutMs: Math.min(config.fetchTimeoutMs, 8000),
+    });
+    return jsonResponse(result, 200, { "cache-control": "no-store" });
+  } catch (err) {
+    const status = err instanceof SsrfBlockedError ? err.status : err?.status || 502;
+    return jsonResponse(
+      {
+        error: err?.message || "Failed to probe x402 endpoint.",
+        code: err?.code || "x402_probe_failed",
+      },
+      status
+    );
+  }
+}
+
 function executePaidRoute(paidRoute, request, { origin, config, activeFetch }) {
   const resourceUrl = `${origin}${paidRoute.path}`;
   return withX402Payment({
@@ -842,14 +918,177 @@ function executePaidRoute(paidRoute, request, { origin, config, activeFetch }) {
       if (paidRoute.id === "github-repo") {
         return handleGitHubRepo(request, config, activeFetch);
       }
+      if (paidRoute.id === "token-safety") {
+        return handleTokenSafety(request, config, activeFetch);
+      }
+      if (paidRoute.id === "package-audit") {
+        return handlePackageAudit(request, config, activeFetch);
+      }
+      if (paidRoute.id === "x402-probe") {
+        return handleX402Probe(request, config, activeFetch);
+      }
       return jsonResponse({ error: "Route handler missing." }, 500);
     },
   });
 }
 
-export function createWorker({ fetchImpl } = {}) {
+export function createWorker({ fetchImpl, telemetry } = {}) {
+  const stats = telemetry || createTelemetry();
+
+  async function dispatch(request, { activeFetch, config, method, pathname, origin, mcpMeta }) {
+    // Free Discovery Endpoints
+    if (method === "GET" && pathname === "/") {
+      return handleDirectory(request, config, activeFetch);
+    }
+
+    if (method === "GET" && pathname === "/favicon.ico") {
+      return new Response(FAVICON_ICO_BYTES, {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          "content-type": "image/x-icon",
+          "content-length": String(FAVICON_ICO_BYTES.byteLength),
+          "cache-control": "public, max-age=86400",
+        },
+      });
+    }
+
+    if (method === "GET" && pathname === "/icon.svg") {
+      return new Response(FAVICON_SVG, {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          "content-type": "image/svg+xml; charset=utf-8",
+          "cache-control": "public, max-age=86400",
+        },
+      });
+    }
+
+    if (method === "GET" && pathname === "/health") {
+      return handleHealth(config, activeFetch, stats);
+    }
+
+    if (method === "GET" && (pathname === "/.well-known/x402" || pathname === "/.well-known/x402.json")) {
+      const feePayer = await resolveSolanaFeePayer(config, activeFetch);
+      return jsonResponse(buildWellKnownX402(origin, config, feePayer), 200, {
+        "cache-control": "public, max-age=60",
+      });
+    }
+
+    if (method === "GET" && pathname === "/.well-known/mcp.json") {
+      return handleWellKnownMcp(request, config);
+    }
+
+    if (method === "GET" && pathname === "/openapi.json") {
+      const feePayer = await resolveSolanaFeePayer(config, activeFetch);
+      return jsonResponse(buildOpenApiSpec(origin, config, feePayer), 200, {
+        "cache-control": "public, max-age=60",
+      });
+    }
+
+    if (method === "GET" && pathname === "/llms.txt") {
+      return handleLlmsTxt(request, config, activeFetch);
+    }
+
+    // Native Streamable HTTP MCP Server Endpoint
+    if (pathname === "/mcp") {
+      if (method === "GET") {
+        return handleMcpGet(request, config);
+      }
+      if (method === "POST") {
+        return handleMcpPost(request, {
+          origin,
+          config,
+          executePaidRoute: async (route, syntheticReq) => {
+            const res = await executePaidRoute(route, syntheticReq, { origin, config, activeFetch });
+            if (res.status === 402) mcpMeta.challenged = true;
+            if (
+              res.status >= 200 &&
+              res.status < 300 &&
+              (res.headers.get("payment-response") || res.headers.get("x-payment-response"))
+            ) {
+              mcpMeta.settled = true;
+            }
+            return res;
+          },
+        });
+      }
+      return jsonResponse(
+        {
+          error: `Method ${method} not allowed on /mcp.`,
+          allowed_methods: ["GET", "POST", "OPTIONS"],
+          hint: `Use POST ${origin}/mcp for MCP Streamable HTTP JSON-RPC 2.0 or GET ${origin}/mcp for server info.`,
+        },
+        405,
+        { allow: "GET, POST, OPTIONS" }
+      );
+    }
+
+    // Paid x402 Endpoints
+    const paidRoute = findPaidRoute(method, pathname);
+    if (paidRoute) {
+      return executePaidRoute(paidRoute, request, { origin, config, activeFetch });
+    }
+
+    // Helpful 405 when method mismatches a known paid route
+    const pathMatches = findPaidRouteByPath(pathname);
+    if (pathMatches.length > 0) {
+      const allowed = [...new Set(pathMatches.map((r) => r.method)), "OPTIONS"];
+      return jsonResponse(
+        {
+          error: `Method ${method} not allowed on ${pathname}.`,
+          allowed_methods: allowed,
+          hint: `Use ${pathMatches[0].method} ${origin}${pathname} to inspect the x402 HTTP 402 payment challenge or submit a paid request.`,
+        },
+        405,
+        { allow: allowed.join(", ") }
+      );
+    }
+
+    return jsonResponse(
+      {
+        error: "Not found.",
+        available_endpoints: [
+          "GET /",
+          "GET /health",
+          "GET /favicon.ico",
+          "GET /icon.svg",
+          "GET /.well-known/x402",
+          "GET /.well-known/mcp.json",
+          "GET /openapi.json",
+          "GET /llms.txt",
+          "GET /mcp",
+          "POST /mcp",
+          "POST /api/v1/csv-clean",
+          "GET /api/v1/page-tables?url=...",
+          "POST /api/v1/html-to-markdown",
+          "GET /api/v1/url-meta?url=...",
+          "POST /api/v1/json-normalize",
+          "GET /api/v1/rss-json?url=...&limit=25",
+          "GET /api/v1/crypto-primary?symbol=BTC",
+          "GET /api/v1/crypto-ohlcv?symbol=BTC&interval=1h&limit=24",
+          "GET /api/v1/crypto-orderbook?symbol=BTC&depth=20&order_usd=10000",
+          "GET /api/v1/defi-yields?chain=Base&symbol=USDC&stablecoin_only=true&limit=20",
+          "POST /api/v1/prompt-guard",
+          "GET /api/v1/site-audit?url=...",
+          "GET /api/v1/evm-wallet?address=0x...&chain=base",
+          "GET /api/v1/solana-wallet?address=...",
+          "GET /api/v1/youtube-transcript?url=...&lang=en",
+          "GET /api/v1/domain-intel?domain=cloudflare.com",
+          "GET /api/v1/github-repo?repo=coinbase/x402",
+          "GET /api/v1/token-safety?address=0x...&chain=base",
+          "GET /api/v1/package-audit?name=lodash&ecosystem=npm",
+          "GET /api/v1/x402-probe?url=...",
+        ],
+      },
+      404
+    );
+  }
+
   return {
+    telemetry: stats,
     async fetch(request, env = {}, _ctx) {
+      const startedAt = Date.now();
       const activeFetch = fetchImpl || globalThis.fetch;
       const config = resolveConfig(env);
       const method = request.method.toUpperCase();
@@ -861,136 +1100,37 @@ export function createWorker({ fetchImpl } = {}) {
       const url = new URL(request.url);
       const pathname = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
       const origin = getOrigin(request, config);
+      const mcpMeta = { settled: false, challenged: false };
 
-      // Free Discovery Endpoints
-      if (method === "GET" && pathname === "/") {
-        return handleDirectory(request, config, activeFetch);
-      }
+      const response = await dispatch(request, {
+        activeFetch,
+        config,
+        method,
+        pathname,
+        origin,
+        mcpMeta,
+      });
 
-      if (method === "GET" && pathname === "/favicon.ico") {
-        return new Response(FAVICON_ICO_BYTES, {
-          status: 200,
-          headers: {
-            ...CORS_HEADERS,
-            "content-type": "image/x-icon",
-            "content-length": String(FAVICON_ICO_BYTES.byteLength),
-            "cache-control": "public, max-age=86400",
-          },
-        });
-      }
-
-      if (method === "GET" && pathname === "/icon.svg") {
-        return new Response(FAVICON_SVG, {
-          status: 200,
-          headers: {
-            ...CORS_HEADERS,
-            "content-type": "image/svg+xml; charset=utf-8",
-            "cache-control": "public, max-age=86400",
-          },
-        });
-      }
-
-      if (method === "GET" && pathname === "/health") {
-        return handleHealth(config, activeFetch);
-      }
-
-      if (method === "GET" && (pathname === "/.well-known/x402" || pathname === "/.well-known/x402.json")) {
-        const feePayer = await resolveSolanaFeePayer(config, activeFetch);
-        return jsonResponse(buildWellKnownX402(origin, config, feePayer), 200, {
-          "cache-control": "public, max-age=60",
-        });
-      }
-
-      if (method === "GET" && pathname === "/openapi.json") {
-        const feePayer = await resolveSolanaFeePayer(config, activeFetch);
-        return jsonResponse(buildOpenApiSpec(origin, config, feePayer), 200, {
-          "cache-control": "public, max-age=60",
-        });
-      }
-
-      if (method === "GET" && pathname === "/llms.txt") {
-        return handleLlmsTxt(request, config, activeFetch);
-      }
-
-      // Native Streamable HTTP MCP Server Endpoint
-      if (pathname === "/mcp") {
-        if (method === "GET") {
-          return handleMcpGet(request, config);
-        }
-        if (method === "POST") {
-          return handleMcpPost(request, {
-            origin,
-            config,
-            executePaidRoute: (route, syntheticReq) =>
-              executePaidRoute(route, syntheticReq, { origin, config, activeFetch }),
-          });
-        }
-        return jsonResponse(
-          {
-            error: `Method ${method} not allowed on /mcp.`,
-            allowed_methods: ["GET", "POST", "OPTIONS"],
-            hint: `Use POST ${origin}/mcp for MCP Streamable HTTP JSON-RPC 2.0 or GET ${origin}/mcp for server info.`,
-          },
-          405,
-          { allow: "GET, POST, OPTIONS" }
-        );
-      }
-
-      // Paid x402 Endpoints
-      const paidRoute = findPaidRoute(method, pathname);
-      if (paidRoute) {
-        return executePaidRoute(paidRoute, request, { origin, config, activeFetch });
-      }
-
-      // Helpful 405 when method mismatches a known paid route
-      const pathMatches = findPaidRouteByPath(pathname);
-      if (pathMatches.length > 0) {
-        const allowed = [...new Set(pathMatches.map((r) => r.method)), "OPTIONS"];
-        return jsonResponse(
-          {
-            error: `Method ${method} not allowed on ${pathname}.`,
-            allowed_methods: allowed,
-            hint: `Use ${pathMatches[0].method} ${origin}${pathname} to inspect the x402 HTTP 402 payment challenge or submit a paid request.`,
-          },
-          405,
-          { allow: allowed.join(", ") }
-        );
-      }
-
-      return jsonResponse(
-        {
-          error: "Not found.",
-          available_endpoints: [
-            "GET /",
-            "GET /health",
-            "GET /favicon.ico",
-            "GET /icon.svg",
-            "GET /.well-known/x402",
-            "GET /openapi.json",
-            "GET /llms.txt",
-            "GET /mcp",
-            "POST /mcp",
-            "POST /api/v1/csv-clean",
-            "GET /api/v1/page-tables?url=...",
-            "POST /api/v1/html-to-markdown",
-            "GET /api/v1/url-meta?url=...",
-            "POST /api/v1/json-normalize",
-            "GET /api/v1/rss-json?url=...&limit=25",
-            "GET /api/v1/crypto-primary?symbol=BTC",
-            "GET /api/v1/crypto-ohlcv?symbol=BTC&interval=1h&limit=24",
-            "GET /api/v1/crypto-orderbook?symbol=BTC&depth=20&order_usd=10000",
-            "GET /api/v1/defi-yields?chain=Base&symbol=USDC&stablecoin_only=true&limit=20",
-            "POST /api/v1/prompt-guard",
-            "GET /api/v1/site-audit?url=...",
-            "GET /api/v1/evm-wallet?address=0x...&chain=base",
-            "GET /api/v1/solana-wallet?address=...",
-            "GET /api/v1/youtube-transcript?url=...&lang=en",
-            "GET /api/v1/domain-intel?domain=cloudflare.com",
-            "GET /api/v1/github-repo?repo=coinbase/x402",
-          ],
-        },
-        404
+      const isKeepAlive =
+        pathname === "/health" ||
+        url.searchParams.has("keepalive") ||
+        request.headers.get("x-keepalive") === "1";
+      const hasPaymentReceipt = Boolean(
+        response.headers.get("payment-response") || response.headers.get("x-payment-response")
       );
+
+      stats.recordRequest({
+        method,
+        path: pathname,
+        status: response.status,
+        paid: hasPaymentReceipt || mcpMeta.settled,
+        challenged: response.status === 402 || mcpMeta.challenged,
+        isMcp: pathname === "/mcp",
+        isKeepAlive,
+        latencyMs: Date.now() - startedAt,
+      });
+
+      return response;
     },
   };
 }

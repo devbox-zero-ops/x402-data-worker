@@ -155,14 +155,15 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   const dirJsonRes = await worker.fetch(new Request(`${TEST_ORIGIN}/`, { headers: { accept: "application/json" } }), env);
   assert.equal(dirJsonRes.status, 200);
   const dirJson = await dirJsonRes.json();
-  assert.equal(dirJson.version, "1.4.0");
+  assert.equal(dirJson.version, "1.5.0");
   assert.equal(dirJson.x402Version, 2);
   assert.equal(dirJson.facilitator, "https://facilitator.payai.network");
   assert.equal(dirJson.discovery.llms_txt, `${TEST_ORIGIN}/llms.txt`);
   assert.equal(dirJson.discovery.mcp, `${TEST_ORIGIN}/mcp`);
+  assert.equal(dirJson.discovery.well_known_mcp, `${TEST_ORIGIN}/.well-known/mcp.json`);
   assert.equal(dirJson.wallets.base.payTo, "0xe4c8739bCC488bD98978CE976511735e0499d432");
   assert.equal(dirJson.wallets.solana.payTo, "89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG");
-  assert.equal(dirJson.endpoints.length, 17);
+  assert.equal(dirJson.endpoints.length, 20);
 
   // GET /favicon.ico (valid binary 16x16 ICO) & GET /icon.svg (vector SVG)
   const favRes = await worker.fetch(new Request(`${TEST_ORIGIN}/favicon.ico`), env);
@@ -193,6 +194,7 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   assert.match(dirHtml, /0xe4c8739bCC488bD98978CE976511735e0499d432/);
   assert.match(dirHtml, /89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG/);
   assert.match(dirHtml, /\/\.well-known\/x402/);
+  assert.match(dirHtml, /\/\.well-known\/mcp\.json/);
   assert.match(dirHtml, /href="\/llms\.txt"/);
   assert.match(dirHtml, /href="\/mcp"/);
 
@@ -202,9 +204,10 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   const wk = await wkRes.json();
   assert.equal(wk.version, 1);
   assert.equal(wk.x402Version, 2);
-  assert.equal(wk.service.version, "1.4.0");
+  assert.equal(wk.service.version, "1.5.0");
   assert.equal(wk.service.llms_txt, `${TEST_ORIGIN}/llms.txt`);
   assert.equal(wk.service.mcp, `${TEST_ORIGIN}/mcp`);
+  assert.equal(wk.service.well_known_mcp, `${TEST_ORIGIN}/.well-known/mcp.json`);
   assert.deepEqual(wk.resources, [
     `${TEST_ORIGIN}/api/v1/csv-clean`,
     `${TEST_ORIGIN}/api/v1/page-tables`,
@@ -223,6 +226,9 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
     `${TEST_ORIGIN}/api/v1/youtube-transcript`,
     `${TEST_ORIGIN}/api/v1/domain-intel`,
     `${TEST_ORIGIN}/api/v1/github-repo`,
+    `${TEST_ORIGIN}/api/v1/token-safety`,
+    `${TEST_ORIGIN}/api/v1/package-audit`,
+    `${TEST_ORIGIN}/api/v1/x402-probe`,
   ]);
   const allTags = new Set(wk.endpoints.flatMap((e) => e.tags));
   for (const requiredTag of [
@@ -253,21 +259,30 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
     "dns",
     "domain",
     "github",
+    "token-safety",
+    "package-audit",
+    "x402",
   ]) {
     assert.ok(allTags.has(requiredTag), `Missing required tag: ${requiredTag}`);
   }
 
-  // GET /openapi.json (22 of 22 resources: 5 free + 17 paid)
+  // GET /openapi.json (26 of 26 resources: 6 free + 20 paid)
   const oapiRes = await worker.fetch(new Request(`${TEST_ORIGIN}/openapi.json`), env);
   assert.equal(oapiRes.status, 200);
   const oapi = await oapiRes.json();
   assert.equal(oapi.openapi, "3.1.0");
-  assert.equal(oapi.info.version, "1.4.0");
+  assert.equal(oapi.info.version, "1.5.0");
   assert.equal(oapi.info.contact.email, "chenweiyi0827@gmail.com");
-  assert.equal(Object.keys(oapi.paths).length, 22);
+  assert.equal(typeof oapi.info["x-guidance"], "string");
+  assert.match(oapi.info["x-guidance"], /eip155:8453/);
+  assert.match(oapi.info["x-guidance"], /solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/);
+  assert.match(oapi.info["x-guidance"], /\/mcp/);
+  assert.match(oapi.info["x-guidance"], /facilitator\.payai\.network/);
+  assert.equal(Object.keys(oapi.paths).length, 26);
   assert.deepEqual(oapi.paths["/"].get.security, []);
   assert.deepEqual(oapi.paths["/health"].get.security, []);
   assert.deepEqual(oapi.paths["/.well-known/x402"].get.security, []);
+  assert.deepEqual(oapi.paths["/.well-known/mcp.json"].get.security, []);
   assert.deepEqual(oapi.paths["/llms.txt"].get.security, []);
   assert.deepEqual(oapi.paths["/mcp"].get.security, []);
   assert.deepEqual(oapi.paths["/mcp"].post.security, []);
@@ -289,11 +304,15 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
     ["/api/v1/youtube-transcript", "get"],
     ["/api/v1/domain-intel", "get"],
     ["/api/v1/github-repo", "get"],
+    ["/api/v1/token-safety", "get"],
+    ["/api/v1/package-audit", "get"],
+    ["/api/v1/x402-probe", "get"],
   ]) {
     const op = oapi.paths[pathKey]?.[methodKey];
     assert.ok(op, `Missing OpenAPI operation ${methodKey.toUpperCase()} ${pathKey}`);
     assert.deepEqual(op.security, [{ x402Payment: [] }]);
     assert.ok(op["x-payment-info"], `Missing x-payment-info on ${pathKey}`);
+    assert.equal(op["x-payment-info"].pricingMode, "fixed", `Missing pricingMode: fixed on ${pathKey}`);
   }
 
   // GET /health
@@ -301,8 +320,13 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   assert.equal(healthRes.status, 200);
   const health = await healthRes.json();
   assert.equal(health.status, "ok");
+  assert.equal(health.version, "1.5.0");
   assert.equal(health.facilitator.base_v2_supported, true);
   assert.equal(health.facilitator.solana_v2_supported, true);
+  assert.ok(health.telemetry && typeof health.telemetry === "object");
+  assert.ok(health.telemetry.requests_total >= 5);
+  assert.ok(health.telemetry.non_health_requests >= 5);
+  assert.ok(Array.isArray(health.telemetry.top_paths));
 });
 
 test("Unpaid requests return exact PayAI x402 v2 HTTP 402 with PAYMENT-REQUIRED header & Bazaar metadata", async () => {
@@ -328,6 +352,9 @@ test("Unpaid requests return exact PayAI x402 v2 HTTP 402 with PAYMENT-REQUIRED 
     { method: "GET", path: "/api/v1/youtube-transcript", expectedAmount: "5000" },
     { method: "GET", path: "/api/v1/domain-intel", expectedAmount: "3000" },
     { method: "GET", path: "/api/v1/github-repo", expectedAmount: "3000" },
+    { method: "GET", path: "/api/v1/token-safety", expectedAmount: "3000" },
+    { method: "GET", path: "/api/v1/package-audit", expectedAmount: "3000" },
+    { method: "GET", path: "/api/v1/x402-probe", expectedAmount: "2000" },
   ];
 
   for (const c of cases) {
@@ -1636,7 +1663,7 @@ test("Paid GET /api/v1/site-audit scores SEO, security headers, tech stack, prom
   assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 2);
 });
 
-test("Free GET /llms.txt serves concise llmstxt.org catalog with all 17 paid endpoints, wallets, schemas, and curl examples", async () => {
+test("Free GET /llms.txt serves concise llmstxt.org catalog with all 20 paid endpoints, wallets, schemas, and curl examples", async () => {
   const { fetchImpl } = makeMockFacilitatorFetch();
   const worker = createWorker({ fetchImpl });
   const env = createMockEnv();
@@ -1647,15 +1674,16 @@ test("Free GET /llms.txt serves concise llmstxt.org catalog with all 17 paid end
 
   const text = await res.text();
   assert.match(text, /^# x402 Data & Web Extraction API/);
-  assert.match(text, /Version: 1\.4\.0/);
+  assert.match(text, /Version: 1\.5\.0/);
   assert.match(text, /0xe4c8739bCC488bD98978CE976511735e0499d432/);
   assert.match(text, /89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG/);
   assert.match(text, /eip155:8453/);
   assert.match(text, /solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/);
   assert.match(text, /\/openapi\.json/);
   assert.match(text, /\/\.well-known\/x402/);
+  assert.match(text, /\/\.well-known\/mcp\.json/);
   assert.match(text, /\/mcp/);
-  assert.match(text, /Paid Endpoints \(17 USDC Pay-Per-Call Routes\)/);
+  assert.match(text, /Paid Endpoints \(20 USDC Pay-Per-Call Routes\)/);
 
   for (const routePath of [
     "/api/v1/csv-clean",
@@ -1675,6 +1703,9 @@ test("Free GET /llms.txt serves concise llmstxt.org catalog with all 17 paid end
     "/api/v1/youtube-transcript",
     "/api/v1/domain-intel",
     "/api/v1/github-repo",
+    "/api/v1/token-safety",
+    "/api/v1/package-audit",
+    "/api/v1/x402-probe",
   ]) {
     assert.ok(text.includes(routePath), `/llms.txt missing endpoint ${routePath}`);
   }
@@ -2337,7 +2368,7 @@ test("Paid GET /api/v1/github-repo aggregates repo metadata, languages %, latest
   assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 2);
 });
 
-test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initialized (202), ping, free tools/list (all 17 tools), batch, and JSON-RPC errors", async () => {
+test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initialized (202), ping, free tools/list (all 20 tools), batch, and JSON-RPC errors", async () => {
   const { fetchImpl, calls } = makeMockFacilitatorFetch();
   const worker = createWorker({ fetchImpl });
   const env = createMockEnv();
@@ -2362,8 +2393,9 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
   assert.equal(info.protocol, "mcp");
   assert.equal(info.transport, "streamable-http");
   assert.equal(info.endpoint, `${TEST_ORIGIN}/mcp`);
-  assert.equal(info.tools_count, 17);
-  assert.equal(info.version, "1.4.0");
+  assert.equal(info.tools_count, 20);
+  assert.equal(info.version, "1.5.0");
+  assert.equal(info.links.well_known_mcp, `${TEST_ORIGIN}/.well-known/mcp.json`);
   assert.equal(info.claude_desktop_config?.mcpServers?.["x402-data-worker"]?.url, `${TEST_ORIGIN}/mcp`);
   assert.equal(info.claude_desktop_config?.mcpServers?.["x402-data-worker"]?.type, "http");
 
@@ -2385,7 +2417,7 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
   assert.equal(initJson.id, 1);
   assert.equal(initJson.result.protocolVersion, "2025-03-26");
   assert.deepEqual(initJson.result.capabilities, { tools: { listChanged: false } });
-  assert.deepEqual(initJson.result.serverInfo, { name: "x402-data-worker", version: "1.4.0" });
+  assert.deepEqual(initJson.result.serverInfo, { name: "x402-data-worker", version: "1.5.0" });
   assert.match(initJson.result.instructions, /Base USDC/i);
   assert.match(initJson.result.instructions, /Solana USDC/i);
   assert.match(initJson.result.instructions, /x402/i);
@@ -2420,13 +2452,13 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
   assert.equal(pingRes.status, 200);
   assert.deepEqual(await pingRes.json(), { jsonrpc: "2.0", id: "ping-1", result: {} });
 
-  // 5. tools/list -> 100% free, all 17 tools with valid inputSchema, annotations, and _meta.x402
+  // 5. tools/list -> 100% free, all 20 tools with valid inputSchema, annotations, and _meta.x402
   const listRes = await mcpPost({ jsonrpc: "2.0", id: 4, method: "tools/list", params: {} });
   assert.equal(listRes.status, 200);
   const listJson = await listRes.json();
   const tools = listJson.result?.tools;
   assert.ok(Array.isArray(tools));
-  assert.equal(tools.length, 17);
+  assert.equal(tools.length, 20);
 
   const expectedToolNames = [
     "csv_clean",
@@ -2446,6 +2478,9 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
     "youtube_transcript",
     "domain_intel",
     "github_repo",
+    "token_safety",
+    "package_audit",
+    "x402_probe",
   ];
   assert.deepEqual(
     tools.map((t) => t.name),
@@ -2492,7 +2527,7 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
   assert.equal(batchJson.length, 2);
   assert.deepEqual(batchJson[0], { jsonrpc: "2.0", id: "b1", result: {} });
   assert.equal(batchJson[1].id, "b2");
-  assert.equal(batchJson[1].result.tools.length, 17);
+  assert.equal(batchJson[1].result.tools.length, 20);
 
   // 7. JSON-RPC error codes: unknown tool (-32602), unknown method (-32601), invalid JSON (-32700), invalid req (-32600)
   const unknownToolRes = await mcpPost({
@@ -2730,4 +2765,623 @@ test("Native MCP Streamable HTTP tools/call: unpaid challenge, paid via _meta['x
     4,
     "4xx SSRF/validation errors via MCP must NEVER trigger payment settlement"
   );
+});
+
+test("Free GET /.well-known/mcp.json manifest & zero-PII /health live traffic telemetry counters", async () => {
+  const { fetchImpl } = makeMockFacilitatorFetch();
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  // 1. GET /.well-known/mcp.json advertises standard machine-readable MCP discovery manifest
+  const wkMcpRes = await worker.fetch(new Request(`${TEST_ORIGIN}/.well-known/mcp.json`), env);
+  assert.equal(wkMcpRes.status, 200);
+  assert.match(wkMcpRes.headers.get("content-type") || "", /application\/json/i);
+  const wkMcp = await wkMcpRes.json();
+  assert.equal(wkMcp.name, "io.github.devbox-zero-ops/x402-data-worker");
+  assert.equal(wkMcp.version, "1.5.0");
+  assert.equal(wkMcp.endpoint, `${TEST_ORIGIN}/mcp`);
+  assert.equal(wkMcp.transport, "streamable-http");
+  assert.deepEqual(wkMcp.protocolVersions, ["2025-03-26", "2024-11-05"]);
+  assert.equal(wkMcp.authentication.type, "x402");
+  assert.equal(wkMcp.authentication.facilitator, DEFAULT_CONFIG.facilitatorUrl);
+  assert.deepEqual(wkMcp.authentication.networks, [
+    DEFAULT_CONFIG.baseNetworkV2,
+    DEFAULT_CONFIG.solanaNetworkV2,
+  ]);
+  assert.equal(wkMcp.tools_count, 20);
+  assert.equal(wkMcp.tools.length, 20);
+  assert.ok(wkMcp.tools.some((t) => t.name === "token_safety" && t.price_usd === "0.003"));
+  assert.ok(wkMcp.tools.some((t) => t.name === "package_audit" && t.price_usd === "0.003"));
+  assert.ok(wkMcp.tools.some((t) => t.name === "x402_probe" && t.price_usd === "0.002"));
+
+  // 2. Hit unpaid 402 (with secret query param), paid 200 csv-clean, paid 400 (non-settled), MCP ping, and /health
+  await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/token-safety?address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913&secret=do-not-store`),
+    env
+  );
+  await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "payment-signature": makeBaseV2PaymentHeader("10000"),
+      },
+      body: JSON.stringify({ csv: "a,b\n1,2\n" }),
+    }),
+    env
+  );
+  await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/csv-clean`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "payment-signature": makeBaseV2PaymentHeader("10000"),
+      },
+      body: JSON.stringify({ csv: "   " }),
+    }),
+    env
+  );
+  await worker.fetch(
+    new Request(`${TEST_ORIGIN}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    }),
+    env
+  );
+
+  // First /health snapshot sees those 5 non-health calls
+  const h1Res = await worker.fetch(new Request(`${TEST_ORIGIN}/health`), env);
+  const h1 = await h1Res.json();
+  const t1 = h1.telemetry;
+  assert.equal(typeof t1.started_at, "string");
+  assert.equal(typeof t1.uptime_sec, "number");
+  assert.equal(t1.requests_total, 5);
+  assert.equal(t1.non_health_requests, 5);
+  assert.equal(t1.challenges_402, 1);
+  assert.equal(t1.paid_settled_200, 1, "400 rejected paid request must not increment paid_settled_200");
+  assert.equal(t1.mcp_requests, 1);
+  assert.equal(typeof t1.last_external_hit_at, "string");
+  assert.ok(t1.top_paths.length <= 10);
+  assert.deepEqual(t1.top_paths[0], { path: "/api/v1/csv-clean", count: 2 });
+  assert.ok(!t1.top_paths.some((p) => p.path === "/health"), "/health must never appear in top_paths");
+  assert.ok(!JSON.stringify(t1).includes("do-not-store"), "Zero-PII telemetry must strip query parameters");
+
+  // Second /health call increments requests_total but NOT non_health_requests
+  const h2Res = await worker.fetch(new Request(`${TEST_ORIGIN}/health`), env);
+  const h2 = await h2Res.json();
+  assert.equal(h2.telemetry.requests_total, 6);
+  assert.equal(h2.telemetry.non_health_requests, 5);
+});
+
+test("Paid GET /api/v1/token-safety combines DexScreener + GoPlus/RugCheck, scores safe/honeypot/Solana tokens, and skips settlement on 400/404", async () => {
+  const safeAddr = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+  const rugAddr = "0x1111111111111111111111111111111111111111";
+  const missingAddr = "0x2222222222222222222222222222222222222222";
+  const solAddr = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const oldCreatedMs = Date.now() - 500 * 3_600_000;
+  const freshCreatedMs = Date.now() - 2 * 3_600_000;
+
+  const { fetchImpl, calls } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      [`https://api.dexscreener.com/latest/dex/tokens/${safeAddr}`]: {
+        body: JSON.stringify({
+          pairs: [
+            {
+              chainId: "base",
+              dexId: "aerodrome",
+              baseToken: { address: safeAddr, name: "USD Coin", symbol: "USDC" },
+              quoteToken: { address: "0x4200000000000000000000000000000000000006", name: "WETH", symbol: "WETH" },
+              priceUsd: "1.0001",
+              liquidity: { usd: 25000000 },
+              volume: { h24: 12000000 },
+              fdv: 4200000000,
+              pairCreatedAt: oldCreatedMs,
+            },
+          ],
+        }),
+      },
+      [`https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=${safeAddr.toLowerCase()}`]: {
+        body: JSON.stringify({
+          code: 1,
+          message: "OK",
+          result: {
+            [safeAddr.toLowerCase()]: {
+              token_name: "USD Coin",
+              token_symbol: "USDC",
+              is_honeypot: "0",
+              is_mintable: "0",
+              is_proxy: "1",
+              is_open_source: "1",
+              buy_tax: "0",
+              sell_tax: "0",
+              cannot_sell_all: "0",
+              owner_can_change_balance: "0",
+              trust_list: "1",
+              is_in_cex: { listed: "1" },
+              holder_count: "12000000",
+            },
+          },
+        }),
+      },
+      [`https://api.dexscreener.com/latest/dex/tokens/${rugAddr}`]: {
+        body: JSON.stringify({
+          pairs: [
+            {
+              chainId: "base",
+              dexId: "uniswap",
+              baseToken: { address: rugAddr, name: "ScamCoin", symbol: "SCAM" },
+              priceUsd: "0.00042",
+              liquidity: { usd: 450 },
+              volume: { h24: 120 },
+              fdv: 50000,
+              pairCreatedAt: freshCreatedMs,
+            },
+          ],
+        }),
+      },
+      [`https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=${rugAddr.toLowerCase()}`]: {
+        body: JSON.stringify({
+          code: 1,
+          message: "OK",
+          result: {
+            [rugAddr.toLowerCase()]: {
+              token_name: "ScamCoin",
+              token_symbol: "SCAM",
+              is_honeypot: "1",
+              is_mintable: "1",
+              is_proxy: "0",
+              is_open_source: "0",
+              buy_tax: "0.15",
+              sell_tax: "0.95",
+              cannot_sell_all: "1",
+              owner_can_change_balance: "1",
+            },
+          },
+        }),
+      },
+      [`https://api.dexscreener.com/latest/dex/tokens/${solAddr}`]: {
+        body: JSON.stringify({
+          pairs: [
+            {
+              chainId: "solana",
+              dexId: "raydium",
+              baseToken: { address: solAddr, name: "USD Coin", symbol: "USDC" },
+              priceUsd: "1.0",
+              liquidity: { usd: 80000000 },
+              volume: { h24: 50000000 },
+              fdv: 9000000000,
+              pairCreatedAt: oldCreatedMs,
+            },
+          ],
+        }),
+      },
+      [`https://api.rugcheck.xyz/v1/tokens/${solAddr}/report/summary`]: {
+        body: JSON.stringify({
+          tokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          score: 1,
+          score_normalised: 1,
+          lpLockedPct: 98.5,
+          risks: [],
+        }),
+      },
+      [`https://api.dexscreener.com/latest/dex/tokens/${missingAddr}`]: {
+        body: JSON.stringify({ pairs: null }),
+      },
+      [`https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=${missingAddr.toLowerCase()}`]: {
+        body: JSON.stringify({ code: 1, message: "OK", result: {} }),
+      },
+    },
+  });
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  // 1. Safe Base USDC token
+  const res1 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/token-safety?address=${safeAddr}&chain=base`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res1.status, 200);
+  const d1 = await res1.json();
+  assert.equal(d1.token_name, "USD Coin");
+  assert.equal(d1.symbol, "USDC");
+  assert.equal(d1.chain, "base");
+  assert.equal(d1.top_dex, "aerodrome");
+  assert.equal(d1.liquidity_usd, 25000000);
+  assert.equal(d1.security_flags.is_honeypot, false);
+  assert.equal(d1.security_flags.is_open_source, true);
+  assert.equal(d1.security_flags.buy_tax_pct, 0);
+  assert.equal(d1.safety_score, 100);
+  assert.equal(d1.risk_level, "low");
+
+  // 2. Honeypot high-tax token
+  const res2 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/token-safety?address=${rugAddr}&chain=base`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res2.status, 200);
+  const d2 = await res2.json();
+  assert.equal(d2.security_flags.is_honeypot, true);
+  assert.equal(d2.security_flags.sell_tax_pct, 95);
+  assert.equal(d2.security_flags.cannot_sell_all, true);
+  assert.equal(d2.safety_score, 0);
+  assert.equal(d2.risk_level, "critical");
+  assert.ok(d2.warnings.length >= 4);
+
+  // 3. Solana RugCheck token
+  const res3 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/token-safety?address=${solAddr}&chain=solana`, {
+      headers: { "payment-signature": makeSolanaV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res3.status, 200);
+  const d3 = await res3.json();
+  assert.equal(d3.chain, "solana");
+  assert.equal(d3.top_dex, "raydium");
+  assert.equal(d3.security_flags.source, "rugcheck");
+  assert.equal(d3.security_flags.rugcheck_score_normalised, 1);
+  assert.equal(d3.safety_score, 100);
+  assert.equal(d3.risk_level, "low");
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 3);
+
+  // 4. Invalid address (400), unsupported chain (400), unknown token (404) MUST NOT settle
+  const badAddr = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/token-safety?address=not-an-address&chain=base`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(badAddr.status, 400);
+
+  const badChain = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/token-safety?address=${safeAddr}&chain=marschain`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(badChain.status, 400);
+
+  const notFound = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/token-safety?address=${missingAddr}&chain=base`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(notFound.status, 404);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 3);
+});
+
+test("Paid GET /api/v1/package-audit checks npm/PyPI + Google OSV vulnerabilities, typosquats, and skips settlement on 400/404", async () => {
+  const recentIso = new Date(Date.now() - 10 * 86_400_000).toISOString();
+
+  const { fetchImpl, calls } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      "https://registry.npmjs.org/lodash": {
+        body: JSON.stringify({
+          name: "lodash",
+          "dist-tags": { latest: "4.18.1" },
+          license: "MIT",
+          maintainers: [{ name: "jdalton" }],
+          repository: { type: "git", url: "git+https://github.com/lodash/lodash.git" },
+          time: { "4.17.20": "2020-08-13T17:19:46.842Z", "4.18.1": recentIso },
+          versions: {
+            "4.17.20": { name: "lodash", version: "4.17.20", license: "MIT" },
+            "4.18.1": { name: "lodash", version: "4.18.1", license: "MIT" },
+          },
+        }),
+      },
+      "https://registry.npmjs.org/lodas": {
+        body: JSON.stringify({
+          name: "lodas",
+          "dist-tags": { latest: "0.0.1" },
+          maintainers: [],
+          time: { "0.0.1": recentIso },
+          versions: {
+            "0.0.1": { name: "lodas", version: "0.0.1", deprecated: "malicious typosquat removed" },
+          },
+        }),
+      },
+      "https://pypi.org/pypi/requests/json": {
+        body: JSON.stringify({
+          info: {
+            name: "requests",
+            version: "2.34.2",
+            license: "Apache-2.0",
+            author: "Kenneth Reitz",
+            yanked: false,
+            project_urls: { Source: "https://github.com/psf/requests" },
+          },
+          urls: [{ upload_time_iso_8601: recentIso }],
+          releases: { "2.34.2": [{ upload_time_iso_8601: recentIso, yanked: false }] },
+        }),
+      },
+      "https://registry.npmjs.org/definitely-nonexistent-pkg-xyz": {
+        status: 404,
+        body: JSON.stringify({ error: "Not found" }),
+      },
+      "https://api.osv.dev/v1/query": (_url, _init, body) => {
+        if (body?.package?.name === "lodash" && body?.version === "4.17.20") {
+          return {
+            status: 200,
+            body: JSON.stringify({
+              vulns: [
+                {
+                  id: "GHSA-35jh-r3h4-6jhm",
+                  summary: "Command Injection in lodash",
+                  aliases: ["CVE-2021-23337"],
+                  database_specific: { severity: "HIGH" },
+                  affected: [
+                    {
+                      package: { name: "lodash", ecosystem: "npm" },
+                      ranges: [{ type: "SEMVER", events: [{ introduced: "0" }, { fixed: "4.17.21" }] }],
+                    },
+                  ],
+                },
+                {
+                  id: "GHSA-29mw-wpgm-hmr9",
+                  summary: "Regular Expression Denial of Service (ReDoS) in lodash",
+                  aliases: ["CVE-2020-28500"],
+                  database_specific: { severity: "MODERATE" },
+                  affected: [
+                    {
+                      package: { name: "lodash", ecosystem: "npm" },
+                      ranges: [{ type: "SEMVER", events: [{ introduced: "4.0.0" }, { fixed: "4.17.21" }] }],
+                    },
+                  ],
+                },
+              ],
+            }),
+          };
+        }
+        return { status: 200, body: JSON.stringify({}) };
+      },
+    },
+  });
+
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  // 1. Vulnerable npm package lodash@4.17.20
+  const res1 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/package-audit?name=lodash&ecosystem=npm&version=4.17.20`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res1.status, 200);
+  const d1 = await res1.json();
+  assert.equal(d1.ecosystem, "npm");
+  assert.equal(d1.name, "lodash");
+  assert.equal(d1.latest_version, "4.18.1");
+  assert.equal(d1.audited_version, "4.17.20");
+  assert.equal(d1.license, "MIT");
+  assert.equal(d1.repository_url, "https://github.com/lodash/lodash");
+  assert.equal(d1.vulnerability_count, 2);
+  assert.equal(d1.vulnerabilities[0].id, "GHSA-35jh-r3h4-6jhm");
+  assert.equal(d1.vulnerabilities[0].severity, "high");
+  assert.equal(d1.vulnerabilities[0].fixed_in, "4.17.21");
+  assert.deepEqual(d1.typosquat_warnings, []);
+  assert.equal(d1.risk_level, "high");
+
+  // 2. Clean PyPI package
+  const res2 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/package-audit?name=requests&ecosystem=pypi`, {
+      headers: { "payment-signature": makeSolanaV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res2.status, 200);
+  const d2 = await res2.json();
+  assert.equal(d2.ecosystem, "pypi");
+  assert.equal(d2.latest_version, "2.34.2");
+  assert.equal(d2.license, "Apache-2.0");
+  assert.equal(d2.repository_url, "https://github.com/psf/requests");
+  assert.equal(d2.vulnerability_count, 0);
+  assert.equal(d2.health_score, 100);
+  assert.equal(d2.risk_level, "low");
+
+  // 3. Deprecated typosquat package
+  const res3 = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/package-audit?name=lodas&ecosystem=npm`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(res3.status, 200);
+  const d3 = await res3.json();
+  assert.equal(d3.deprecated, true);
+  assert.ok(d3.typosquat_warnings.length >= 1);
+  assert.match(d3.typosquat_warnings[0], /lodash/);
+  assert.ok(d3.health_score <= 40);
+  assert.ok(["high", "critical"].includes(d3.risk_level));
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 3);
+
+  // 4. Invalid ecosystem (400), nonexistent package (404), nonexistent version (404) MUST NOT settle
+  const badEco = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/package-audit?name=lodash&ecosystem=cargo`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(badEco.status, 400);
+
+  const missingPkg = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/package-audit?name=definitely-nonexistent-pkg-xyz`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(missingPkg.status, 404);
+
+  const missingVer = await worker.fetch(
+    new Request(`${TEST_ORIGIN}/api/v1/package-audit?name=lodash&version=99.99.99`, {
+      headers: { "payment-signature": makeBaseV2PaymentHeader("3000") },
+    }),
+    env
+  );
+  assert.equal(missingVer.status, 404);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 3);
+});
+
+test("Paid GET /api/v1/x402-probe scores compliant x402 v2 endpoints, flags issues on flawed/non-402 targets, and blocks SSRF before settlement", async () => {
+  const compliantPayload = {
+    x402Version: 2,
+    error: "Payment required",
+    resource: {
+      url: "https://api.vendor.example/v1/data",
+      description: "Live data feed",
+      mimeType: "application/json",
+    },
+    accepts: [
+      {
+        scheme: "exact",
+        network: DEFAULT_CONFIG.baseNetworkV2,
+        amount: "2000",
+        asset: DEFAULT_CONFIG.baseUsdcAsset,
+        payTo: DEFAULT_CONFIG.basePayTo,
+        maxTimeoutSeconds: 300,
+        extra: { name: "USD Coin", version: "2" },
+      },
+      {
+        scheme: "exact",
+        network: DEFAULT_CONFIG.solanaNetworkV2,
+        amount: "2000",
+        asset: DEFAULT_CONFIG.solanaUsdcAsset,
+        payTo: DEFAULT_CONFIG.solanaPayTo,
+        maxTimeoutSeconds: 300,
+        extra: { feePayer: DEFAULT_CONFIG.solanaFeePayer },
+      },
+    ],
+    extensions: {
+      bazaar: {
+        info: { input: { type: "http", method: "GET" }, output: { type: "json" } },
+        schema: { type: "object" },
+      },
+    },
+  };
+
+  const brokenV2Payload = {
+    x402Version: 2,
+    accepts: [
+      {
+        scheme: "exact",
+        network: "base",
+        maxAmountRequired: "5000",
+        asset: DEFAULT_CONFIG.baseUsdcAsset,
+        payTo: "0xnotvalid",
+      },
+    ],
+  };
+
+  const { fetchImpl, calls } = makeMockFacilitatorFetch({
+    upstreamRoutes: {
+      "https://api.vendor.example/v1/data": {
+        status: 402,
+        headers: {
+          "content-type": "application/json",
+          "payment-required": encodeBase64Json(compliantPayload),
+          "access-control-expose-headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
+        },
+        body: JSON.stringify(compliantPayload),
+      },
+      "https://broken.vendor.example/v1/pay": {
+        status: 402,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(brokenV2Payload),
+      },
+      "https://free.vendor.example/ok": {
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ hello: "world" }),
+      },
+    },
+  });
+
+  const worker = createWorker({ fetchImpl });
+  const env = createMockEnv();
+
+  // 1. Fully compliant x402 v2 endpoint -> 100/100 Grade A
+  const res1 = await worker.fetch(
+    new Request(
+      `${TEST_ORIGIN}/api/v1/x402-probe?url=${encodeURIComponent("https://api.vendor.example/v1/data")}`,
+      { headers: { "payment-signature": makeBaseV2PaymentHeader("2000") } }
+    ),
+    env
+  );
+  assert.equal(res1.status, 200);
+  const d1 = await res1.json();
+  assert.equal(d1.http_status, 402);
+  assert.equal(d1.is_x402, true);
+  assert.equal(d1.x402_version, 2);
+  assert.equal(d1.accepts_count, 2);
+  assert.equal(d1.accepts[0].price_usd, 0.002);
+  assert.equal(d1.accepts[0].valid, true);
+  assert.equal(d1.accepts[1].valid, true);
+  assert.equal(d1.bazaar.present, true);
+  assert.equal(d1.compliance_score, 100);
+  assert.equal(d1.compliance_grade, "A");
+  assert.deepEqual(d1.issues, []);
+
+  // 2. Broken v2 endpoint (missing header, maxAmountRequired, non-CAIP network, bad payTo, missing Bazaar)
+  const res2 = await worker.fetch(
+    new Request(
+      `${TEST_ORIGIN}/api/v1/x402-probe?url=${encodeURIComponent("https://broken.vendor.example/v1/pay")}&method=POST`,
+      { headers: { "payment-signature": makeSolanaV2PaymentHeader("2000") } }
+    ),
+    env
+  );
+  assert.equal(res2.status, 200);
+  const d2 = await res2.json();
+  assert.equal(d2.method, "POST");
+  assert.equal(d2.http_status, 402);
+  assert.ok(d2.compliance_score < 60);
+  assert.equal(d2.accepts[0].valid, false);
+  assert.ok(d2.issues.some((i) => /maxAmountRequired/i.test(i)));
+  assert.ok(d2.issues.some((i) => /PAYMENT-REQUIRED/i.test(i)));
+  assert.ok(d2.issues.some((i) => /bazaar/i.test(i)));
+
+  // 3. Non-402 endpoint -> 200 diagnostic response with compliance_score 0
+  const res3 = await worker.fetch(
+    new Request(
+      `${TEST_ORIGIN}/api/v1/x402-probe?url=${encodeURIComponent("https://free.vendor.example/ok")}`,
+      { headers: { "payment-signature": makeBaseV2PaymentHeader("2000") } }
+    ),
+    env
+  );
+  assert.equal(res3.status, 200);
+  const d3 = await res3.json();
+  assert.equal(d3.http_status, 200);
+  assert.equal(d3.is_x402, false);
+  assert.equal(d3.compliance_score, 0);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 3);
+
+  // 4. SSRF private/metadata IP & invalid method -> 400 BEFORE settlement
+  for (const badUrl of [
+    "http://169.254.169.254/latest/meta-data/",
+    "http://127.0.0.1:8787/api/v1/csv-clean",
+    "http://localhost/admin",
+  ]) {
+    const ssrfRes = await worker.fetch(
+      new Request(`${TEST_ORIGIN}/api/v1/x402-probe?url=${encodeURIComponent(badUrl)}`, {
+        headers: { "payment-signature": makeBaseV2PaymentHeader("2000") },
+      }),
+      env
+    );
+    assert.equal(ssrfRes.status, 400, `Expected SSRF block on ${badUrl}`);
+  }
+
+  const badMethod = await worker.fetch(
+    new Request(
+      `${TEST_ORIGIN}/api/v1/x402-probe?url=${encodeURIComponent("https://api.vendor.example/v1/data")}&method=DELETE`,
+      { headers: { "payment-signature": makeBaseV2PaymentHeader("2000") } }
+    ),
+    env
+  );
+  assert.equal(badMethod.status, 400);
+  assert.equal(calls.filter((c) => c.url.endsWith("/settle")).length, 3);
 });
