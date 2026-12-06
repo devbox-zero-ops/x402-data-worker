@@ -213,7 +213,7 @@ export function buildOpenApiSpec(origin, config, solanaFeePayer) {
       "/.well-known/agent-card.json": {
         get: {
           operationId: "getAgentCard",
-          summary: "Google A2A Agent Card (v0.3.0) advertising capabilities, interfaces, and all 20 x402 paid skills",
+          summary: "Google A2A Agent Card (v1.0 & v0.3.0) advertising capabilities, supportedInterfaces, and all 20 x402 paid skills",
           tags: ["discovery"],
           security: [],
           responses: {
@@ -1660,7 +1660,7 @@ export function buildLlmsTxt(origin, config, solanaFeePayer) {
     `- [OpenAPI 3.1.0 Spec](${origin}/openapi.json): Full schema for all ${PAID_ROUTES.length + 9} routes with \`info["x-guidance"]\`, \`x-agentcash-guidance\`, \`x-payment-info\`, and \`security: []\` (zero API keys)`,
     `- [x402 Bazaar Manifest](${origin}/.well-known/x402): Standard x402 discovery manifest with per-route accepts & Bazaar schemas`,
     `- [MCP Discovery Manifest](${origin}/.well-known/mcp.json): Standard machine-readable MCP server discovery manifest advertising transport, x402 auth, and all ${PAID_ROUTES.length} tools`,
-    `- [A2A Agent Card](${origin}/.well-known/agent-card.json): Google A2A v0.3.0 Agent Card (alias \`${origin}/.well-known/agent.json\`) describing capabilities, interfaces, and all ${PAID_ROUTES.length} x402 paid skills`,
+    `- [A2A Agent Card](${origin}/.well-known/agent-card.json): Google A2A v1.0 / v0.3.0 Agent Card (alias \`${origin}/.well-known/agent.json\`) describing capabilities, supportedInterfaces, interfaces, and all ${PAID_ROUTES.length} x402 paid skills`,
     `- [Agents Crawler Index](${origin}/agents.txt): Concise plain-text index for autonomous agents linking OpenAPI, MCP, A2A, x402, and payment details`,
     `- [MCP Streamable HTTP Server](${origin}/mcp): Native JSON-RPC 2.0 MCP endpoint (\`POST /mcp\`, info at \`GET /mcp\`, stateless \`DELETE /mcp\`) exposing all ${PAID_ROUTES.length} paid tools plus 3 free MCP resources and 3 workflow prompts (free \`initialize\`, \`tools/list\`, \`resources/*\`, \`prompts/*\`; x402 USDC via \`params._meta["x402/payment"]\` or \`PAYMENT-SIGNATURE\` header)`,
     `- [Health Check](${origin}/health): Live service health, PayAI Facilitator connectivity check, and zero-PII traffic telemetry`,
@@ -1781,6 +1781,18 @@ export function buildAgentCard(origin, config) {
     },
     defaultInputModes: ["application/json", "text/plain"],
     defaultOutputModes: ["application/json"],
+    supportedInterfaces: [
+      {
+        url: origin,
+        protocolBinding: "HTTP+JSON",
+        protocolVersion: "1.0",
+      },
+      {
+        url: `${origin}/mcp`,
+        protocolBinding: "MCP-Streamable-HTTP",
+        protocolVersion: "2025-03-26",
+      },
+    ],
     interfaces: [
       {
         protocol: "mcp",
@@ -1842,7 +1854,7 @@ export function buildAgentsTxt(origin, config) {
   );
   return [
     `# ${config.serviceName} — Autonomous Agent Discovery Index (v${SERVICE_VERSION})`,
-    "# Protocol: x402 v2 pay-per-call (zero API keys, zero KYC) + Native MCP Streamable HTTP + Google A2A v0.3.0",
+    "# Protocol: x402 v2 pay-per-call (zero API keys, zero KYC) + Native MCP Streamable HTTP + Google A2A v1.0/v0.3.0",
     "",
     `Origin: ${origin}`,
     `Version: ${SERVICE_VERSION}`,

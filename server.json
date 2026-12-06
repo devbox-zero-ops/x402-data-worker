@@ -14,7 +14,7 @@
       "mimeType": "image/svg+xml"
     }
   ],
-  "version": "1.7.0",
+  "version": "1.7.1",
   "remotes": [
     {
       "type": "streamable-http",

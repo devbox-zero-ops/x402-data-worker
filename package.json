@@ -1,6 +1,6 @@
 {
   "name": "x402-data-worker",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Zero-KYC x402 paid data cleaning, web/SEO/security auditing, prompt-injection scanning, crypto OHLCV/orderbook, DeFi yields, EVM/Solana wallets, multi-chain token safety, npm/PyPI OSV package audits, x402 endpoint compliance probing, YouTube transcripts, DNS domain intel, GitHub repo analytics, Google A2A Agent Card (/.well-known/agent-card.json + /agents.txt), and native Streamable HTTP + stdio bridge MCP Server (/mcp + /.well-known/mcp.json) for Cloudflare Workers, Vercel, Docker, and Node.js backed by PayAI Facilitator (Base USDC + Solana USDC).",
   "type": "module",
   "main": "src/worker.mjs",

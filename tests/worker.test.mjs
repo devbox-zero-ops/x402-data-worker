@@ -160,7 +160,7 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   const dirJsonRes = await worker.fetch(new Request(`${TEST_ORIGIN}/`, { headers: { accept: "application/json" } }), env);
   assert.equal(dirJsonRes.status, 200);
   const dirJson = await dirJsonRes.json();
-  assert.equal(dirJson.version, "1.7.0");
+  assert.equal(dirJson.version, "1.7.1");
   assert.equal(dirJson.x402Version, 2);
   assert.equal(dirJson.facilitator, "https://facilitator.payai.network");
   assert.equal(dirJson.discovery.llms_txt, `${TEST_ORIGIN}/llms.txt`);
@@ -212,7 +212,7 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   const wk = await wkRes.json();
   assert.equal(wk.version, 1);
   assert.equal(wk.x402Version, 2);
-  assert.equal(wk.service.version, "1.7.0");
+  assert.equal(wk.service.version, "1.7.1");
   assert.equal(wk.service.llms_txt, `${TEST_ORIGIN}/llms.txt`);
   assert.equal(wk.service.agents_txt, `${TEST_ORIGIN}/agents.txt`);
   assert.equal(wk.service.mcp, `${TEST_ORIGIN}/mcp`);
@@ -281,7 +281,7 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   assert.equal(oapiRes.status, 200);
   const oapi = await oapiRes.json();
   assert.equal(oapi.openapi, "3.1.0");
-  assert.equal(oapi.info.version, "1.7.0");
+  assert.equal(oapi.info.version, "1.7.1");
   assert.equal(oapi.info.contact.email, "chenweiyi0827@gmail.com");
   assert.equal(typeof oapi.info["x-guidance"], "string");
   assert.match(oapi.info["x-guidance"], /eip155:8453/);
@@ -344,7 +344,7 @@ test("Free discovery endpoints: /, /.well-known/x402, /openapi.json, /health, an
   assert.equal(healthRes.status, 200);
   const health = await healthRes.json();
   assert.equal(health.status, "ok");
-  assert.equal(health.version, "1.7.0");
+  assert.equal(health.version, "1.7.1");
   assert.equal(health.facilitator.base_v2_supported, true);
   assert.equal(health.facilitator.solana_v2_supported, true);
   assert.ok(health.telemetry && typeof health.telemetry === "object");
@@ -1698,7 +1698,7 @@ test("Free GET /llms.txt serves concise llmstxt.org catalog with all 20 paid end
 
   const text = await res.text();
   assert.match(text, /^# x402 Data & Web Extraction API/);
-  assert.match(text, /Version: 1\.7\.0/);
+  assert.match(text, /Version: 1\.7\.1/);
   assert.match(text, /0xe4c8739bCC488bD98978CE976511735e0499d432/);
   assert.match(text, /89XqpaJDKajhYFs4Vmex853yxoEU7HqwnMAPtTDpgZgG/);
   assert.match(text, /eip155:8453/);
@@ -2420,7 +2420,7 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
   assert.equal(info.tools_count, 20);
   assert.equal(info.resources_count, 3);
   assert.equal(info.prompts_count, 3);
-  assert.equal(info.version, "1.7.0");
+  assert.equal(info.version, "1.7.1");
   assert.equal(info.links.well_known_mcp, `${TEST_ORIGIN}/.well-known/mcp.json`);
   assert.equal(info.links.agent_card, `${TEST_ORIGIN}/.well-known/agent-card.json`);
   assert.equal(info.links.agents_txt, `${TEST_ORIGIN}/agents.txt`);
@@ -2456,7 +2456,7 @@ test("Native MCP Streamable HTTP: GET /mcp info, initialize, notifications/initi
     resources: { subscribe: false, listChanged: false },
     prompts: { listChanged: false },
   });
-  assert.deepEqual(initJson.result.serverInfo, { name: "x402-data-worker", version: "1.7.0" });
+  assert.deepEqual(initJson.result.serverInfo, { name: "x402-data-worker", version: "1.7.1" });
   assert.match(initJson.result.instructions, /Base USDC/i);
   assert.match(initJson.result.instructions, /Solana USDC/i);
   assert.match(initJson.result.instructions, /x402/i);
@@ -2817,7 +2817,7 @@ test("Free GET /.well-known/mcp.json manifest & zero-PII /health live traffic te
   assert.match(wkMcpRes.headers.get("content-type") || "", /application\/json/i);
   const wkMcp = await wkMcpRes.json();
   assert.equal(wkMcp.name, "io.github.devbox-zero-ops/x402-data-worker");
-  assert.equal(wkMcp.version, "1.7.0");
+  assert.equal(wkMcp.version, "1.7.1");
   assert.equal(wkMcp.endpoint, `${TEST_ORIGIN}/mcp`);
   assert.equal(wkMcp.transport, "streamable-http");
   assert.deepEqual(wkMcp.protocolVersions, ["2025-03-26", "2024-11-05"]);
@@ -3533,7 +3533,7 @@ test("MCP 2025-03-26 completeness: free resources/*, prompts/*, DELETE /mcp, SSE
   assert.equal(llmsContent.uri, "x402://service/llms.txt");
   assert.equal(llmsContent.mimeType, "text/plain");
   assert.match(llmsContent.text, /# x402 Data & Web Extraction API/);
-  assert.match(llmsContent.text, /Version: 1\.7\.0/);
+  assert.match(llmsContent.text, /Version: 1\.7\.1/);
 
   const readOapi = await mcpPost({
     jsonrpc: "2.0",
@@ -3556,7 +3556,7 @@ test("MCP 2025-03-26 completeness: free resources/*, prompts/*, DELETE /mcp, SSE
   const catContent = (await readCat.json()).result.contents[0];
   assert.equal(catContent.mimeType, "application/json");
   const parsedCat = JSON.parse(catContent.text);
-  assert.equal(parsedCat.version, "1.7.0");
+  assert.equal(parsedCat.version, "1.7.1");
   assert.equal(parsedCat.tools_count, 20);
   assert.equal(parsedCat.tools.length, 20);
   assert.ok(parsedCat.tools.every((t) => t.name && t.method && t.path && t.price_usd && t.example));
@@ -3811,9 +3811,9 @@ test("Rich zero-PII telemetry tracks status_counts, mcp_methods, payment_events,
   assert.ok(capturedMeta.some((m) => m.mcp_method === "tools/call" && m.payment_stage === "settled_200"));
 });
 
-test("package.json has zero runtime dependencies, bin/files wiring, Dockerfile, and server.json matches v1.7.0 MCP Registry constraints", () => {
+test("package.json has zero runtime dependencies, bin/files wiring, Dockerfile, and server.json matches v1.7.1 MCP Registry constraints", () => {
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.version, "1.7.0");
+  assert.equal(pkg.version, "1.7.1");
   assert.equal(
     pkg.dependencies === undefined || Object.keys(pkg.dependencies).length === 0,
     true,
@@ -3826,7 +3826,7 @@ test("package.json has zero runtime dependencies, bin/files wiring, Dockerfile, 
   }
 
   const srv = JSON.parse(fs.readFileSync(new URL("../server.json", import.meta.url), "utf8"));
-  assert.equal(srv.version, "1.7.0");
+  assert.equal(srv.version, "1.7.1");
   assert.equal(typeof srv.description, "string");
   assert.ok(
     srv.description.length > 0 && srv.description.length <= 100,
@@ -3904,7 +3904,7 @@ test("Google A2A Agent Card (/.well-known/agent-card.json & /.well-known/agent.j
   assert.equal(card.name, DEFAULT_CONFIG.serviceName);
   assert.equal(card.description, DEFAULT_CONFIG.serviceDescription);
   assert.equal(card.url, TEST_ORIGIN);
-  assert.equal(card.version, "1.7.0");
+  assert.equal(card.version, "1.7.1");
   assert.equal(card.protocolVersion, "0.3.0");
   assert.deepEqual(card.provider, {
     organization: "DevBox ZeroOps",
@@ -3919,6 +3919,19 @@ test("Google A2A Agent Card (/.well-known/agent-card.json & /.well-known/agent.j
   });
   assert.deepEqual(card.defaultInputModes, ["application/json", "text/plain"]);
   assert.deepEqual(card.defaultOutputModes, ["application/json"]);
+
+  assert.deepEqual(card.supportedInterfaces, [
+    {
+      url: TEST_ORIGIN,
+      protocolBinding: "HTTP+JSON",
+      protocolVersion: "1.0",
+    },
+    {
+      url: `${TEST_ORIGIN}/mcp`,
+      protocolBinding: "MCP-Streamable-HTTP",
+      protocolVersion: "2025-03-26",
+    },
+  ]);
 
   assert.ok(Array.isArray(card.interfaces));
   assert.ok(card.interfaces.some((i) => i.protocol === "mcp" && i.url === `${TEST_ORIGIN}/mcp`));
@@ -4112,7 +4125,7 @@ test("bin/mcp-bridge.mjs spawns end-to-end against local HTTP MCP server (initia
     // --version & --help sanity checks
     const verRun = await runCli(["--version"]);
     assert.equal(verRun.code, 0);
-    assert.match(verRun.stdout, /x402-data-worker-mcp 1\.7\.0/);
+    assert.match(verRun.stdout, /x402-data-worker-mcp 1\.7\.1/);
 
     const helpRun = await runCli(["--help"]);
     assert.equal(helpRun.code, 0);
@@ -4156,7 +4169,7 @@ test("bin/mcp-bridge.mjs spawns end-to-end against local HTTP MCP server (initia
     // 1. initialize
     assert.equal(parsed[0].id, 1);
     assert.equal(parsed[0].result.protocolVersion, "2025-03-26");
-    assert.deepEqual(parsed[0].result.serverInfo, { name: "x402-data-worker", version: "1.7.0" });
+    assert.deepEqual(parsed[0].result.serverInfo, { name: "x402-data-worker", version: "1.7.1" });
 
     // 2. tools/list
     assert.equal(parsed[1].id, 2);
