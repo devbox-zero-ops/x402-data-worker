@@ -7,7 +7,14 @@
     "url": "https://github.com/devbox-zero-ops/x402-data-worker",
     "source": "github"
   },
-  "version": "1.4.0",
+  "websiteUrl": "https://x402-data-worker.onrender.com",
+  "icons": [
+    {
+      "src": "https://x402-data-worker.onrender.com/icon.svg",
+      "mimeType": "image/svg+xml"
+    }
+  ],
+  "version": "1.4.1",
   "remotes": [
     {
       "type": "streamable-http",
